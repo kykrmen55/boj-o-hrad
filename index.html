@@ -354,7 +354,6 @@ html,body{overflow:hidden;height:100%}
  .hud{flex-wrap:wrap;gap:6px;padding:8px 10px}
  .hud .pill{font-size:12px}
  .ticker{position:static;margin-top:6px}
- .rpop,.rpop:not(.pin){position:fixed;left:8px;right:8px;bottom:calc(66px + env(safe-area-inset-bottom));width:auto;max-height:58dvh;overflow:auto;z-index:60;pointer-events:auto}
  .btn,.tile,select,input,.tone button,.seg button,.mg-tabs button,.wc{min-height:44px}
  .tiles{grid-template-columns:1fr 1fr!important}
  .tools{grid-template-columns:1fr}
@@ -392,6 +391,10 @@ svg.map{touch-action:pan-y}svg.map.zm{touch-action:none}
  #game{padding-bottom:84px}
  .legend{padding-bottom:6px}
 }
+
+.rpop{position:fixed;left:0;top:0;bottom:auto;right:auto;width:min(340px,calc(100vw - 16px));max-height:60vh;overflow:auto;z-index:80;padding:10px 12px;font-size:13px;animation:none}
+.rpop:not(.pin){pointer-events:none}
+.rpop .rp-h b{font-size:20px!important}.rpop .fit b{font-size:34px}.rpop .is{font-size:12.5px}
 
 </style>
 </head>
@@ -539,7 +542,7 @@ function wpick(items,w){let t=w.reduce((a,b)=>a+b,0),x=rnd()*t;for(let i=0;i<ite
 function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',2600)}
 function modal(h,loc){window.__mre=null;$('mbox').className='box';$('mbox').innerHTML=(NET.role==='client'&&!loc?'<div class="ro">'+h+'<p class="mut sm">Čeká se na hostitele…</p></div>':h);$('modal').classList.add('on');if(NET.role==='host'&&!loc)bc({t:'modal',h})}
 function closeModal(){window.__mre=null;$('modal').classList.remove('on');if(NET.role==='host')bc({t:'close'})}
-function show(id){['menu','modesel','setup','game','night'].forEach(x=>$(x).classList.toggle('hid',x!==id));document.body.classList.toggle('nos',id==='game'||id==='night'||id==='menu');document.body.classList.toggle('ing',id==='game');if(typeof navPaint==='function')navPaint();if(id==='menu'){if(NET.role!=='none')netLeave();menuAnim()}else clearInterval(MA);window.scrollTo(0,0);hideTip()}
+function show(id){['menu','modesel','setup','game','night'].forEach(x=>$(x).classList.toggle('hid',x!==id));document.body.classList.toggle('nos',id==='game'||id==='night'||id==='menu');document.body.classList.toggle('ing',id==='game');{const ri=$('rinfo');if(ri&&id!=='game')ri.classList.add('hid')}if(typeof navPaint==='function')navPaint();if(id==='menu'){if(NET.role!=='none')netLeave();menuAnim()}else clearInterval(MA);window.scrollTo(0,0);hideTip()}
 let AC=null;
 function snd(k){
   if(!CFG.sound)return;
@@ -872,12 +875,22 @@ function bindLabel(root){
     e.addEventListener('mouseenter',on);e.addEventListener('mouseleave',off);e.addEventListener('touchstart',on,{passive:true});e.addEventListener('touchend',()=>setTimeout(off,900),{passive:true});
   });
 }
+function placeRinfo(r){
+  const box=$('rinfo'),el=document.getElementById('g_'+r);if(!box||!el)return;
+  const q=el.getBoundingClientRect(),w=box.offsetWidth,h=box.offsetHeight,lim=innerHeight-(innerWidth<=820?72:10);
+  const cx=clamp(q.left+q.width/2-w/2,8,Math.max(8,innerWidth-w-8)),cy=clamp(q.top+q.height/2-h/2,8,Math.max(8,lim-h));
+  const opts=[[cx,q.bottom+8],[cx,q.top-h-8],[q.right+8,cy],[q.left-w-8,cy]];
+  let pos=opts.find(([x,y])=>x>=8&&y>=8&&x+w<=innerWidth-8&&y+h<=lim);
+  if(!pos)pos=[clamp(q.right+8>innerWidth-w-8?q.left-w-8:q.right+8,8,Math.max(8,innerWidth-w-8)),cy];
+  const x=pos[0],y=pos[1];
+  box.style.left=x+'px';box.style.top=y+'px';
+}
 function bindHover(){
   const box=$('rinfo');
-  const show=r=>{if(!S||!S.cur)return;const c=ME();if(!c)return;box.classList.remove('hid');box.classList.toggle('pin',!!(S.pop&&S.sel===r));box.innerHTML=regionPanel(c,r,window.__res,window.__sig)};
+  const show=r=>{if(!S||!S.cur)return;const c=ME();if(!c)return;box.classList.remove('hid');box.classList.toggle('pin',!!(S.pop&&S.sel===r));box.innerHTML=regionPanel(c,r,window.__res,window.__sig);placeRinfo(r)};
   $('game').querySelectorAll('.reg').forEach(e=>{
-    e.addEventListener('mouseenter',()=>{if(!S.pop)show(e.dataset.r)});
-    e.addEventListener('mouseleave',()=>{if(!S.pop)box.classList.add('hid')});
+    e.addEventListener('mouseenter',()=>{window.__hov=e.dataset.r;if(!S.pop)show(e.dataset.r)});
+    e.addEventListener('mouseleave',()=>{window.__hov=null;if(!S.pop)box.classList.add('hid')});
   });
 }
 function bindTip(root,round){
@@ -901,8 +914,10 @@ function toggleSnd(){CFG.sound=!CFG.sound;const b=$('sndbtn');if(b)b.innerHTML=i
 function renderGame(){
   show('game');
   const sig=S.phase==='sig';
+  {const o=document.querySelector('body>#rinfo');if(o)o.remove()}
   $('game').innerHTML=`<div class="hud pn" id="hud"></div><div class="grid"><div class="card"><div class="mut sm" id="mapnote"></div><div class="mapwrap">${mapSVG('g_')}</div><div class="legend" id="legend"></div><div class="rpop hid" id="rinfo"></div></div><div class="card ovc" id="ovc"></div><div class="rcol"><div class="card" id="actp"></div><div class="hid" id="side"></div></div></div><div class="ticker"><b>${ctLogo(16)} ZPRÁVY</b><div class="tk"><span>${S.ticker.map(esc).join(' &nbsp;•&nbsp; ')}</span></div></div>`;
-  $('game').querySelectorAll('.reg').forEach(e=>{e.onclick=()=>{S.sel=e.dataset.r;S.pop=1;snd('click');paintGame()}});
+  document.body.appendChild($('rinfo'));
+  $('game').querySelectorAll('.reg').forEach(e=>{e.onclick=()=>{S.sel=e.dataset.r;S.pop=matchMedia('(hover:hover)').matches?0:1;snd('click');paintGame()}});
   bindLabel($('game'));bindHover();mapZoom($('game').querySelector('svg.map'));
   paintGame();
 }
@@ -926,7 +941,7 @@ function paintGame(){
     $('legend').innerHTML=natRank(res).map(id=>`<span>${av(CBY(id),14)}${esc(CBY(id).name)}</span>`).join('');
   }
   document.querySelectorAll('#game .reg').forEach(e=>e.classList.toggle('sel',e.dataset.r===S.sel));
-  window.__res=res;window.__sig=sig;$('rinfo').classList.toggle('hid',!(S.sel&&S.pop));$('rinfo').classList.toggle('pin',!!S.pop);if(S.sel&&S.pop)$('rinfo').innerHTML=regionPanel(c,S.sel,res,sig);
+  window.__res=res;window.__sig=sig;{const hv=!S.pop&&window.__hov,rr=hv?window.__hov:S.sel;$('rinfo').classList.toggle('hid',!(S.sel&&S.pop)&&!hv);$('rinfo').classList.toggle('pin',!!S.pop);if((S.sel&&S.pop)||hv){$('rinfo').innerHTML=regionPanel(c,rr,res,sig);placeRinfo(rr)}}
   const grp=sig?GROUPS_SIG:GROUPS;
   const tile=id=>{const A=ACT[id],e=!mine||canDo(c,id,{r:S.sel});return `<button class="tile ${e?'off':''}" title="${esc(A.d)}" onclick="act('${id}')"><span class="ti">${ic(A.ico,24)}</span><b>${A.n}</b><span class="meta">${A.reg?'kraj':A.ap+' AB'}${A.cost?' · '+mil(A.cost):''}</span></button>`};
   const rap=S.sel?`<span class="pill" title="Akční body kraje ${RM[S.sel].n}: tolik akcí v něm ještě můžeš provést tento týden (zdarma, ale akce stojí peníze)">Body kraje ${RM[S.sel].ab} <span class="ap">${[0,1,2].map(i=>`<i class="${i<c.apr[S.sel]?'':'u'}"></i>`).join('')}</span></span>`:'<span class="mut sm">Vyber kraj na mapě</span>';
@@ -1258,6 +1273,7 @@ function init(){
   ['contextmenu','copy','cut','dragstart','selectstart'].forEach(k=>document.addEventListener(k,nc));
   document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&['c','x','s','u','p','a'].includes(e.key.toLowerCase())&&!(e.target.closest&&e.target.closest('input,textarea')))e.preventDefault()});
   renderModes();menuAnim();
+  document.addEventListener('click',e=>{if(S&&S.pop&&!e.target.closest('#rinfo,.reg')){S.pop=0;paintGame()}});
   if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)&&!/claude\.(ai|com)/.test(location.host))navigator.serviceWorker.register('sw.js').catch(()=>{});
   const hc=(location.hash||'').slice(1).toUpperCase();if(/^[A-Z2-9]{5}$/.test(hc))setTimeout(()=>{multiMenu();const j=$('jcode');if(j)j.value=hc},4400);
   loading(['Rozkládám mapu krajů…','Sčítám okrsky…','Zvu moderátory do studia…'],3600,null);
