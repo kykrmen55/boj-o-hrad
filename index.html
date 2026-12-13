@@ -1202,6 +1202,88 @@ function launch(){
   if(NET.role==='host'){NET.started=true;peers.forEach(p=>sendTo(p,{t:'start',me:'c'+(1+peers.indexOf(p))}))}
   loading(['Připravuji kampaň…','Rozdávám volební plakáty…','Otevírám štáby…'],2200,()=>startGame(cfg));
 }
+/* ====================== VOLEBNÍ NOC ====================== */
+let NT={p:0,speed:1,raf:0,last:0,sched:{}};
+function showNight(round){
+  closeModal();
+  const res=computeShares(round,true),rk=natRank(res),top=res.nat[rk[0]]/res.total;
+  const winner=round==='r2'||top>.5?rk[0]:null;
+  S.fin={round,res,rk,winner,turnout:res.total/res.elig};
+  NT={p:0,speed:CFG.speed,raf:0,last:0,sched:{}};
+  RG.forEach(R=>NT.sched[R.id]={s:R.id==='PHA'?.2:rnd()*.22,l:R.id==='PHA'?.8:.55+rnd()*.2,b:{}});
+  rk.forEach(id=>RG.forEach(R=>NT.sched[R.id].b[id]=(rnd()-.5)*.35));
+  if(NET.role==='host')bc({t:'night',fin:S.fin,sched:NT.sched,round});
+  drawNightUI(round);
+}
+function drawNightUI(round){
+  const F=S.fin,rk=F.rk;
+  $('night').innerHTML=`<div class="tv"><div class="tvh"><span class="live">ŽIVĚ</span><h2>Výsledek prezidentských voleb · ${round==='r1'?'1. kolo':'2. kolo'}</h2>${ctLogo(36)}</div><div class="tvs" id="nsc">SEČTENO 0 % OKRSKŮ</div><div class="tvb"><div>${mapSVG('n_')}<div class="stats"><div><small>HLASOVALO</small><b id="nv">0</b></div><div><small>VOLEBNÍ ÚČAST</small><b>${pc(S.fin.turnout)}</b></div><div><small>SEČTENO OKRSKŮ</small><b id="no">0 %</b></div></div></div><div><table class="t"><thead><tr><th>Kandidát/ka</th><th class="r">Hlasy</th><th class="r">Procenta</th></tr></thead><tbody id="ntb"></tbody></table></div></div><div id="nlow"></div><div class="strip"><i id="nclk">20:00</i><span id="nstr">Volební studio · sčítání probíhá</span></div></div><div class="row" style="margin-top:14px"><button class="btn sec sm" onclick="NT.speed=1">×1</button><button class="btn sec sm" onclick="NT.speed=2.5">×2,5</button><button class="btn sec sm" onclick="NT.speed=6">×6</button><button class="btn sm" onclick="NT.p=1">Přeskočit na konec</button><span style="flex:1"></span><button class="btn hid" id="ncont" onclick="nightNext()"></button></div>`;
+  bindTip($('night'),false);
+  show('night');
+  NT.last=performance.now();cancelAnimationFrame(NT.raf);NT.raf=requestAnimationFrame(ntick);
+}
+function ntick(ts){
+  const dt=Math.min(.1,(ts-NT.last)/1000);NT.last=ts;
+  NT.p=Math.min(1,NT.p+dt*NT.speed/30);
+  drawNight();
+  if(NT.p<1)NT.raf=requestAnimationFrame(ntick);else finishNight();
+}
+function partial(){
+  const F=S.fin,out={votes:{},tot:0,cnt:0};
+  F.rk.forEach(id=>out.votes[id]=0);
+  RG.forEach(R=>{
+    const sc=NT.sched[R.id],f=clamp((NT.p-sc.s)/sc.l,0,1),reg=F.res.reg[R.id];
+    out.cnt+=f*R.v;out['f_'+R.id]=f;
+    F.rk.forEach(id=>{const v=reg.votes[id]*f*(1+sc.b[id]*(1-f));out.votes[id]+=v;out['v_'+R.id+id]=v});
+  });
+  F.rk.forEach(id=>out.tot+=out.votes[id]);
+  return out;
+}
+function drawNight(){
+  const F=S.fin,pr=partial(),cnt=pr.cnt/TOTV;
+  const pct=NT.p>=1?'100':(cnt*100).toFixed(1).replace('.',',');
+  $('nsc').textContent=`SEČTENO ${pct} % OKRSKŮ`;$('no').textContent=pct+' %';
+  $('nv').textContent=fmt(NT.p>=1?F.res.total:pr.tot);
+  const mins=Math.round(NT.p*90),hh=20+Math.floor(mins/60),mm=mins%60;$('nclk').textContent=`${hh}:${String(mm).padStart(2,'0')}`;
+  fillMap('n_',r=>{
+    const f=pr['f_'+r];if(f<=0.001)return['#5b6b86',1];
+    let b=null,m=-1;F.rk.forEach(id=>{const v=pr['v_'+r+id];if(v>m){m=v;b=id}});
+    return [CBY(b).color,(.35+.65*f).toFixed(2)];
+  });
+  const rows=F.rk.slice().sort((a,b)=>pr.votes[b]-pr.votes[a]);
+  const T=NT.p>=1?F.res.total:pr.tot;
+  $('ntb').innerHTML=rows.map(id=>{const c=CBY(id),v=NT.p>=1?F.res.nat[id]:Math.round(pr.votes[id]);return `<tr><td class="nm"><span class="rowbar" style="background:${c.color};width:${T?(v/T*100).toFixed(1):0}%"></span>${av(c,24)}${esc(c.name)}</td><td class="r">${fmt(v)}</td><td class="r pc">${T?pc(v/T):'0,00 %'}</td></tr>`}).join('')+`<tr><td><b>Celkem</b></td><td class="r"><b>${fmt(T)}</b></td><td class="r"><b>100,00 %</b></td></tr>`;
+}
+function finishNight(){
+  const F=S.fin,w=F.winner&&CBY(F.winner),rk=F.rk;
+  let t,s,strip;
+  if(w){
+    const l=CBY(rk[1]);
+    t=`${esc(w.name.toUpperCase())} ${verb(w,'VYHRÁL','VYHRÁLA')} VOLBY`;
+    s=`${verb(w,'Stal se novým prezidentem','Stala se novou prezidentkou')} České republiky. Heslo kampaně: „${esc(w.slogan)}“`;
+    strip=`Ve volebním štábu ${esc(w.name)} propukla euforie. ${esc(l.name)} ${verb(l,'uznal','uznala')} porážku a ${verb(l,'pogratuloval','pogratulovala')} ${verb(w,'vítězi','vítězce')}.`;
+    snd('win');
+  }else{
+    const a=CBY(rk[0]),b=CBY(rk[1]);
+    t='O PREZIDENTOVI ROZHODNE 2. KOLO';
+    s=`Do druhého kola postupují ${esc(a.name)} a ${esc(b.name)}.`;strip='Žádný kandidát nezískal více než polovinu platných hlasů.';snd('ok');
+  }
+  $('nlow').innerHTML=`<div class="lower"><h3>${t}</h3><p>${s}</p></div>`;
+  $('nstr').textContent=strip;
+  const b=$('ncont');if(b&&NET.role!=='client'){b.classList.remove('hid');b.textContent=w?'Shrnutí kampaně':'Pokračovat do 2. kola'}
+}
+function nightNext(){
+  const F=S.fin;
+  if(!F.winner){S.r1={res:F.res,reg:F.res.reg};prepR2();return}
+  summary();
+}
+function summary(){
+  const F=S.fin,won={};F.rk.forEach(id=>won[id]=0);
+  RG.forEach(R=>won[leaderOf(F.res.reg[R.id])]++);
+  const w=CBY(F.winner),hum=S.cands.filter(c=>c.human);
+  const mine=hum.map(c=>c===w?`<b>${esc(c.name)} ${verb(c,'zvítězil','zvítězila')}!</b>`:`${esc(c.name)}: ${F.rk.includes(c.id)?(F.rk.indexOf(c.id)+1)+'. místo':'kampaň skončila u podpisů'}`).join('<br>');
+  modal(`<h2>Shrnutí kampaně</h2><p style="font-size:18px"><b>${esc(w.name)}</b> ${verb(w,'obsadil','obsadila')} Hrad se ziskem ${pc(F.res.nat[w.id]/F.res.total)} hlasů.</p><p>${mine}</p><table class="t"><tr><th>Kandidát</th><th class="r">Hlasy</th><th class="r">Vyhrané kraje</th></tr>${F.rk.map(id=>{const c=CBY(id);return `<tr><td>${av(c,20)}${esc(c.name)}</td><td class="r">${pc(F.res.nat[id]/F.res.total)}</td><td class="r">${won[id]}/14</td></tr>`}).join('')}</table><p style="margin-top:16px"><button class="btn" onclick="closeModal();show('menu')">Hrát znovu</button> <button class="btn sec" onclick="closeModal()">Zavřít</button></p>`);
+}
 /* ====================== NAČÍTÁNÍ, MENU ====================== */
 const NEWS=['Kandidáti vyrazili do regionů, billboardy zdobí první dálnice','Průzkum: o výsledku může rozhodnout účast na venkově','Sbírání podpisů nabírá na obrátkách, štáby hlásí dlouhé fronty','Kampaň se zaostřuje na zdravotnictví a ceny energií','Experti: kdo oslovuje kraj jeho tématy, získává body navíc','Volební štáby zvyšují rozpočty na sociální sítě','Debata v televizi přilákala rekordní sledovanost','Starostové se přidávají na stranu favoritů, tvrdí zdroje','Mobilizace voličů v Moravskoslezském kraji sílí','Analytici: druhé kolo se rozhodne o pár procent'];
 const TIPS=['Dva podobní kandidáti si berou hlasy navzájem. Najdi si vlastní místo na mapě.','Velké kraje rozhodují volby, ale malé kraje stojí méně úsilí.','Billboardy nikdy neslábnou, mítinky ano.','Po 1. kole se voliči poražených rozdělí podle toho, komu jsou nejblíž.','Negativní kampaň umí vyjít i obráceně.','Kdo nesežene 50 000 podpisů, na Hrad nekandiduje.','Téma, které kraj trápí, ti přinese víc než plošná kampaň.','Dohoda s outsiderem ti může ve 2. kole přihrát rozhodující hlasy.'];
@@ -1429,8 +1511,7 @@ function clientMsg(m){
     case 'close':closeModal();break;
     case 'toast':toast(m.m);snd('bad');break;
     case 'night':
-      ntInit(m);break;
-    case 'ntk':ntRecv(m);break;
+      S.fin=m.fin;NT={p:0,speed:CFG.speed,raf:0,last:0,sched:m.sched};closeModal();drawNightUI(m.round);break;
   }
 }
 function multiMenu(){
@@ -1933,360 +2014,6 @@ function offersThen(c,cb){
   const h=(v)=>{if(v==='acc'){const e=dealAccept(d);if(e)S.log.push(e);else{S.log.push('Uzavřel(a) jsi dohodu s '+f.name+'.');snd('ok')}}else if(v==='ref')dealRefuse(d,'');offersThen(c,cb)};
   const html=`<h2>Nabídka od kandidáta ${esc(f.name)}</h2><p class="mut sm">Soukromá nabídka. Další možnosti (protinabídka, úprava) najdeš ve Zprávách a dohodách.</p>${dealPanel(d,c)}<div class="row" style="margin-top:12px"><button class="btn" onclick="__o('acc')">Přijmout</button><button class="btn sec" onclick="__o('ref')">Odmítnout</button><button class="btn sec" onclick="__o('later')">Rozhodnu později</button></div>`;
   if(c.peer)netAsk(c.peer,'o',h,'later',html);else{window.__o=h;modal(html,true)}
-}
-/* ====================== VOLEBNÍ NOC (okrsky, průběžné sčítání, studio) ====================== */
-const TOWNS={PHA:['Praha 1–5','Praha 6–10','Praha – okraj'],STC:['Kladno','Mladá Boleslav','Kolín','Příbram','Beroun','Benešov'],JHC:['České Budějovice','Tábor','Písek','Jindřichův Hradec','Strakonice'],PLK:['Plzeň','Klatovy','Rokycany','Domažlice'],KVK:['Karlovy Vary','Cheb','Sokolov'],ULK:['Ústí nad Labem','Teplice','Děčín','Most','Chomutov','Litoměřice','Louny','Lovosice','Rumburk'],LBK:['Liberec','Jablonec nad Nisou','Česká Lípa','Semily'],HKK:['Hradec Králové','Trutnov','Náchod','Jičín'],PAK:['Pardubice','Chrudim','Svitavy','Ústí nad Orlicí'],VYS:['Jihlava','Třebíč','Havlíčkův Brod','Žďár nad Sázavou'],JHM:['Brno','Znojmo','Břeclav','Hodonín'],OLK:['Olomouc','Prostějov','Přerov','Šumperk'],ZLK:['Zlín','Kroměříž','Uherské Hradiště','Vsetín'],MSK:['Ostrava','Karviná','Havířov','Opava','Frýdek-Místek']};
-const SPD=[['Pomalu',4800],['Normálně',2800],['Rychle',1400],['Zrychleně',450]];
-const TYN={village:'menší obce a venkov',town:'menší města',city:'krajská a větší města',metro:'největší města'};
-let NT={k:0,K:36,sp:1,pause:false,go:false,v:null,rep:0,last:-9};
-const dpick=(a,s)=>a[(Math.imul((s|0)+7,2654435761)>>>0)%a.length];
-const pp=x=>(x*100).toFixed(2).replace('.',',')+' p. b.';
-/* ---------- datový model okrsků ---------- */
-function buildPre(res,rk){
-  const tilt={};rk.forEach(id=>{const c=CBY(id);tilt[id]=(rnd()-.5)*.55+({econ:.1,dipl:.12,gen:-.14}[c.arch]||0)});
-  const all=[];
-  RG.forEach(R=>{
-    const tw=TOWNS[R.id],n=clamp(Math.round(R.v/32),8,42),ps=[],cnt={};
-    const ci=R.id==='PHA'?n:Math.max(2,Math.round(n*.18)),ti=R.id==='PHA'?0:Math.round(n*.3);
-    for(let i=0;i<n;i++){
-      let ty,nm;
-      if(i<ci){ty=(R.id==='PHA'||(['JHM','MSK'].includes(R.id)&&i<Math.ceil(ci/2)))?'metro':'city';nm=tw[i%tw.length]}
-      else if(i<ci+ti){ty='town';nm=tw[(i-ci+1)%tw.length]}
-      else{ty='village';nm='Obce a menší města'}
-      cnt[nm]=(cnt[nm]||0)+1;
-      const w={metro:3.2,city:2.1,town:1.3,village:.55}[ty]*(.85+.3*rnd());
-      const u={metro:1.6,city:1,town:0,village:-1}[ty];
-      const rg={village:[.04,.5],town:[.22,.7],city:[.42,.92],metro:[.6,.99]}[ty];
-      ps.push({r:R.id,nm,no:cnt[nm],ty,w,u,t:rg[0]+(rg[1]-rg[0])*rnd(),v:{}});
-    }
-    const W=ps.reduce((a,p)=>a+p.w,0);ps.forEach(p=>p.w/=W);
-    const um=ps.reduce((a,p)=>a+p.w*p.u,0);ps.forEach(p=>p.ut=p.u-um);
-    rk.forEach(id=>{
-      const V=res.reg[R.id].votes[id]||0;
-      const raw=ps.map(p=>p.w*Math.max(.05,1+tilt[id]*p.ut)),s=raw.reduce((a,b)=>a+b,0)||1;
-      const sc=raw.map(x=>x*V/s),fl=sc.map(Math.floor);let rem=V-fl.reduce((a,b)=>a+b,0);
-      const ord=sc.map((x,i)=>[x-fl[i],i]).sort((a,b)=>b[0]-a[0]);
-      for(let j=0;rem>0&&j<ord.length;j++,rem--)fl[ord[j][1]]++;
-      ps.forEach((p,i)=>p.v[id]=fl[i]);
-    });
-    ps.forEach(p=>{const val=rk.reduce((a,id)=>a+p.v[id],0);p.el=Math.round(R.v*1000*p.w);p.inv=Math.round(val*(.004+.004*rnd()));p.val=val;delete p.w;delete p.u;delete p.ut;all.push(p)});
-  });
-  all.sort((a,b)=>a.t-b.t);
-  all.forEach((p,i)=>{p.i=i;delete p.t});
-  return all;
-}
-function mkSnaps(F){
-  const N=F.pre.length,K=F.K,rk=F.rk,snaps=[];
-  let prev=0,cur={tot:{},valid:0,inv:0,el:0,regs:{}};
-  rk.forEach(id=>cur.tot[id]=0);RG.forEach(R=>{cur.regs[R.id]={n:0,N:F.pre.filter(p=>p.r===R.id).length,votes:Object.fromEntries(rk.map(i=>[i,0])),valid:0,inv:0,el:0}});
-  const mk=(k,n,ty)=>{
-    const rank=rk.slice().sort((a,b)=>cur.tot[b]-cur.tot[a]||(a<b?-1:1)),share={};
-    rk.forEach(id=>share[id]=cur.valid?cur.tot[id]/cur.valid:0);
-    return {k,n,tot:Object.assign({},cur.tot),valid:cur.valid,inv:cur.inv,el:cur.el,regs:JSON.parse(JSON.stringify(cur.regs)),rank,share,ty};
-  };
-  snaps.push(mk(0,0,null));
-  for(let k=1;k<=K;k++){
-    let n=k===K?N:Math.round(N*Math.pow(k/K,1.3));n=clamp(Math.max(n,prev+1),0,N);
-    const cnt={};
-    for(let i=prev;i<n;i++){
-      const p=F.pre[i],g=cur.regs[p.r];
-      rk.forEach(id=>{cur.tot[id]+=p.v[id];g.votes[id]+=p.v[id]});
-      cur.valid+=p.val;cur.inv+=p.inv;cur.el+=p.el;g.n++;g.valid+=p.val;g.inv+=p.inv;g.el+=p.el;
-      cnt[p.ty]=(cnt[p.ty]||0)+p.val;
-    }
-    const ty=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0]||null;
-    snaps.push(mk(k,n,ty));prev=n;
-  }
-  return snaps;
-}
-/* ---------- zprávy, komentáře (generované ze stavu simulace) ---------- */
-const L_MOD={
- first:['Máme za sebou první výsledky. Jde o malé okrsky, zatím to nic nerozhoduje a před námi jsou ještě městská centra.','Do studia dorazily první okrsky. Zatím se sečetla jen malá část hlasů a průběžné pořadí může být zavádějící.','Začínáme dostávat výsledky. Zatím jde hlavně o menší obce, takže čísla berme s rezervou.'],
- lead:['Změna na špici: {A} předbíhá kandidáta {B} a vede s náskokem {g}.','{A} se dostává na první místo. Rozdíl od {B} je nyní {g}.','Zvrat v průběžném pořadí. Vede {A}, těsně za ním {B}.'],
- second:['Na druhé místo se posouvá {X}. {Y} klesá níže.','{X} je nyní druhý v průběžném pořadí a předbíhá {Y}.','Pořadí na druhé příčce se mění: {X} před {Y}.'],
- close:['Souboj o postup do druhého kola zůstává otevřený. Mezi {B} a {C} je rozdíl jen {g}.','Rozdíl mezi druhým a třetím místem je minimální: {g}. O postupujících může rozhodnout velká část nezpracovaných okrsků.','Boj o druhé místo je vyrovnaný, dělí je {g}.'],
- close2:['Rozdíl mezi kandidáty je jen {g}. Nikdo si zatím nemůže být jistý.','Velmi těsný souboj: {A} a {B} dělí {g}.'],
- big:['{A} má náskok {g}, ale zpracována je zatím jen část okrsků.','Náskok kandidáta {A} je výrazný: {g}. Čeká se ještě na velká města.'],
- rise:['{A} si zlepšuje výsledek na {a}.','Podpora kandidáta {A} s novými okrsky roste. Je na {a}.'],
- fall:['{A} ztrácí a klesá na {a}.','Průběžný výsledek kandidáta {A} slábne, je na {a}.'],
- city:['Začínají přicházet výsledky z větších měst. Průběžné pořadí se může znovu měnit.','Dostáváme okrsky z krajských a větších měst.'],
- metro:['Přicházejí první velké městské okrsky. Právě ty často mění průběžné pořadí.','Do hry vstupují okrsky z největších měst.'],
- late:['Zpracována je již většina okrsků. Čeká se na výsledky posledních míst.','Jsme v závěru sčítání. Zbývá posledních několik procent okrsků.'],
- calm:['Přibývají další okrsky. Pořadí zůstává stabilní, vede {A}.','Další výsledky potvrzují dosavadní pořadí. Vede {A}.']
-};
-const L_ANA={
- first:['Z prvních okrsků nelze vyvozovat závěry. Venkov a velká města hlasují často odlišně.','Počáteční pořadí odráží menší obce. Až dorazí města, může se obrázek změnit.','Tohle je teprve začátek. Pořadí ukazuje jen to, odkud výsledky zatím přišly.'],
- lead:['Přišly okrsky, které svědčí kandidátovi {A}. Zbývající okrsky ale mohou pořadí znovu změnit.','{A} těží z toho, odkud nové výsledky přicházejí. Nic ještě není rozhodnuto.'],
- second:['O postupu do druhého kola mohou rozhodnout poslední okrsky.','Druhé místo se přelévá podle toho, které okrsky zrovna dorazily.'],
- close:['Při takovém rozdílu rozhodnou poslední okrsky, zejména ty větší.','Na tuhle situaci je ještě brzy dělat závěry.'],
- close2:['Takový rozdíl se dá otočit jedním velkým městem.','Rozhodne každý poslední okrsek.'],
- big:['Při takovém náskoku by zbývající okrsky musely vypadat výrazně jinak než ty dosavadní.','Náskok je znatelný, ale většina velkých měst teprve přijde.'],
- rise:['Nová skupina okrsků mu svědčí.','Je vidět, že mu pomáhají okrsky, které právě dorazily.'],
- fall:['Okrsky, které právě dorazily, mu nesvědčí.','Pokles souvisí s tím, odkud nové hlasy přišly.'],
- city:['Města volí jinak než menší obce. Sledujme, kdo z nich bude těžit.','Příchod měst bývá zlomový, ale nemusí být.'],
- metro:['Největší města mají velkou váhu. Sledujeme, zda se pořadí otočí.'],
- late:['Změna pořadí je stále méně pravděpodobná, ale nic není definitivní, dokud nejsou sečteny všechny okrsky.','Zbývá málo okrsků, takže se průběžný výsledek blíží konečnému.'],
- calm:['Zatím žádný zásadní posun. Rozhodnou až okrsky z větších měst.','Čísla jsou stabilní a okrsky přicházejí jako dosud.']
-};
-const L_STAFF=[
- ['Ve štábu panuje skepse. Čísla zatím nejsou dobrá, ale zbývají velká města.','Štáb mlčí a sleduje obrazovky. Zatím to vypadá špatně.','Manažer říká: „Potřebujeme zázrak z velkých měst.“'],
- ['Štáb je napjatý. Každý okrsek se počítá.','Manažer: „Držíme se. Rozhodne se v posledních okrscích.“','Tiskový mluvčí připravuje dvě verze prohlášení, pro úspěch i pro prohru.'],
- ['Štáb je optimistický. Pozice je dobrá, ale nikdo nechce slavit předčasně.','Analytik: „Nové okrsky nám zatím nepoškodily výsledek.“','Manažer: „Držíme tempo. Čekáme na města.“'],
- ['Ve štábu se potichu slaví. Přesto všichni opakují, že výsledek ještě není definitivní.','Manažer: „Jsme v dobré pozici. Neuvolňujeme se.“','Tiskový mluvčí chystá děkovnou řeč, ale zatím ji nezveřejňuje.'],
- ['Štáb jásá, ale vedení kampaně všechny uklidňuje: počkáme na poslední okrsky.','Manažer: „Náskok je výrazný. Přesto čekáme na definitivní čísla.“','Analytik: „Zbývající okrsky jsou ve prospěch soupeřů, ale náskok to pokrývá.“']
-];
-function dp(a,s){return dpick(a,s)}
-function fillT(t,m){return t.replace(/\{(\w+)\}/g,(_,k)=>m[k]!=null?m[k]:'')}
-function genNight(F){
-  const K=F.K,N=F.pre.length,ev=[],st=[],sn=F.snaps,r2=F.round==='r2';
-  const nm=id=>CBY(id).name,pcs=x=>(x*100).toFixed(1).replace('.',',')+' %';
-  const done={};let lastClose=-9,lastTy=null;
-  for(let k=1;k<=K;k++){
-    const a=sn[k],b=sn[k-1],pr=a.n/N,rk=a.rank,r0=b.rank;
-    const m={A:nm(rk[0]),B:nm(rk[1]),C:rk[2]?nm(rk[2]):'',a:pcs(a.share[rk[0]]),g:pp(a.share[rk[0]]-a.share[rk[1]]),X:nm(rk[1]),Y:nm(r0[1])};
-    let sit='calm',extra=[];
-    if(k===1)sit='first';
-    else if(rk[0]!==r0[0]&&b.n>0){sit='lead';ev.push({k,tag:'ZMĚNA POŘADÍ',txt:`${nm(rk[0])} se dostává na první místo. Rozdíl mezi prvním a druhým kandidátem je ${pp(a.share[rk[0]]-a.share[rk[1]])}.`})}
-    else if(rk[1]!==r0[1]&&b.n>0&&rk.length>2){sit='second';ev.push({k,tag:'BOJ O 2. MÍSTO',txt:`Na druhé místo se posouvá ${nm(rk[1])}, ${nm(r0[1])} klesá.`})}
-    if(sit==='calm'||sit==='first'){
-      const gap23=rk[2]?a.share[rk[1]]-a.share[rk[2]]:1,gap12=a.share[rk[0]]-a.share[rk[1]];
-      if(!r2&&rk[2]&&gap23<.01&&pr<.97&&k-lastClose>=3){sit='close';lastClose=k;ev.push({k,tag:'TĚSNÝ SOUBOJ',txt:`Rozdíl mezi druhým a třetím kandidátem je minimální (${pp(gap23)}). O postupujících může rozhodnout ještě velká část nezpracovaných okrsků.`})}
-      else if(r2&&gap12<.015&&pr<.97&&k-lastClose>=3){sit='close2';lastClose=k;ev.push({k,tag:'TĚSNÝ SOUBOJ',txt:`Rozdíl mezi kandidáty je jen ${pp(gap12)}. Nikdo si zatím nemůže být jistý.`})}
-      else if(gap12>.1&&pr>.3&&pr<.9&&!done.big){sit='big';done.big=1}
-      else if(a.ty&&a.ty!==lastTy&&(a.ty==='city'||a.ty==='metro')&&!done[a.ty]){sit=a.ty;done[a.ty]=1;ev.push({k,tag:'VELKÁ MĚSTA',txt:a.ty==='metro'?'Začínají přicházet výsledky z největších měst. Průběžné pořadí se může znovu měnit.':'Dorazily výsledky z větších měst. Průběžné pořadí se může měnit.'})}
-      else if(pr>.9&&!done.late){sit='late';done.late=1;ev.push({k,tag:'POSLEDNÍ OKRSKY',txt:'Zpracována je již většina volebních okrsků. Čeká se na výsledky posledních nezpracovaných míst.'})}
-      else{const d=a.share[rk[0]]-b.share[rk[0]];if(d>=.004)sit='rise';else if(d<=-.004)sit='fall'}
-    }
-    if(k===1)ev.push({k,tag:'PRVNÍ VÝSLEDKY',txt:'Do systému dorazily výsledky prvních volebních okrsků. Zatím se jedná pouze o malou část hlasů.'});
-    if(pr>=.5&&!done.h){done.h=1;ev.push({k,tag:'POLOVINA SEČTENA',txt:'Je sečtena polovina okrsků. Průběžné pořadí zůstává průběžné, nikoliv definitivní.'})}
-    if(k===K-1&&K>3)ev.push({k,tag:'TÉMĚŘ HOTOVO',txt:'Všechny zbývající výsledky se zpracovávají. Brzy bude znám kompletní výsledek '+(r2?'2. kola.':'1. kola.')});
-    RG.forEach(R=>{const g=a.regs[R.id],g0=b.regs[R.id];if(g.n>=g.N&&g0.n<g.N){const lid=Object.keys(g.votes).sort((x,y)=>g.votes[y]-g.votes[x])[0];ev.push({k,tag:'KRAJ SEČTEN',txt:`${RM[R.id].n} je sečten. Vede ${nm(lid)} (${pcs(g.votes[lid]/g.valid)}).`,r:R.id})}});
-    lastTy=a.ty||lastTy;
-    // reakce soupeřů
-    rk.forEach((id,i)=>{const j=r0.indexOf(id);if(b.n>0&&j!==i&&i<2&&!CBY(id).human)ev.push({k,tag:'REAKCE ŠTÁBU',txt:`Štáb ${nm(id)}: „${j>i?'Posouváme se správným směrem, ale slavit je brzy.':'Čekáme na další okrsky, zatím nic není rozhodnuto.'}“`})});
-    // závěr
-    if(k===K){
-      const w=F.winner,ana=w?`${nm(w)} překročil${CBY(w).g==='f'?'a':''} hranici 50 % platných hlasů.`:`Do druhého kola postupují ${nm(rk[0])} a ${nm(rk[1])}.`;
-      st.push({k,mod:fillT(dp(['Všechny okrsky jsou sečteny. Je znám kompletní výsledek '+(r2?'2. kola.':'1. kola.'),'Sčítání je u konce a výsledek je definitivní.'],k),m),ana});
-      ev.push({k,tag:'SEČTENO',txt:'Všechny okrsky jsou zpracovány. '+ana});
-    }else st.push({k,mod:fillT(dp(L_MOD[sit],k),m),ana:fillT(dp(L_ANA[sit],k+3),m),sit});
-  }
-  return {ev,st};
-}
-/* ---------- průběh ---------- */
-function showNight(round){
-  closeModal();
-  const res=computeShares(round,true),rk=natRank(res),top=res.nat[rk[0]]/res.total;
-  const winner=round==='r2'||top>.5?rk[0]:null;
-  const pre=buildPre(res,rk);
-  const F={round,res,rk,winner,turnout:res.total/res.elig,pre,K:round==='r2'?30:36,inv:pre.reduce((a,p)=>a+p.inv,0)};
-  S.fin=F;
-  NT={k:0,K:F.K,sp:1,pause:false,go:false,v:null,rep:0,last:-9,tm:0};
-  if(NET.role==='host')bc({t:'night',fin:F,round});
-  drawNightUI(round);
-}
-function ntInit(m){S.fin=m.fin;NT={k:0,K:m.fin.K,sp:1,pause:false,go:false,v:null,rep:0,last:-9,tm:0};closeModal();drawNightUI(m.round)}
-function ntRecv(m){
-  if(!S.fin||!S.fin.snaps)return;
-  NT.sp=m.sp;NT.pause=m.pause;NT.go=m.go;const up=m.k!==NT.k;NT.k=m.k;ntDraw();
-  if(NT.k>=NT.K&&up)finishNight();
-}
-const ntHost=()=>NET.role!=='client';
-function ntSync(){if(NET.role==='host')bc({t:'ntk',k:NT.k,sp:NT.sp,pause:NT.pause,go:NT.go})}
-function ntLoop(){clearTimeout(NT.tm);if(!ntHost()||NT.pause||!NT.go||NT.k>=NT.K)return;NT.tm=setTimeout(ntAdvance,SPD[NT.sp][1])}
-function ntAdvance(){
-  if(NT.k>=NT.K)return;NT.k++;ntSync();ntDraw();snd('click');
-  if(NT.k>=NT.K)finishNight();else ntLoop();
-}
-function ntGo(){if(!ntHost())return;NT.go=true;$('nintro')&&$('nintro').classList.add('hid');ntSync();ntDraw();ntLoop()}
-function ntPause(){if(!ntHost())return;NT.pause=!NT.pause;ntSync();ntDraw();ntLoop()}
-function ntNext(){if(!ntHost()||!NT.go)return;clearTimeout(NT.tm);ntAdvance()}
-function ntSpeed(d){if(!ntHost())return;NT.sp=clamp(NT.sp+d,0,SPD.length-1);ntSync();ntDraw();ntLoop()}
-function ntView(k){clearInterval(NT.rp);NT.v=k>=NT.k?null:k;ntDraw()}
-function ntReplay(){clearInterval(NT.rp);NT.v=0;ntDraw();NT.rp=setInterval(()=>{if(NT.v==null||NT.v>=NT.k-1){clearInterval(NT.rp);NT.v=null;ntDraw();return}NT.v++;ntDraw()},650)}
-function drawNightUI(round){
-  const F=S.fin;F.snaps=mkSnaps(F);const g=genNight(F);F.ev=g.ev;F.st=g.st;
-  const r1=round==='r1',dt=r1?'13. ledna':'27. ledna',N=F.pre.length;
-  $('night').innerHTML=`<div class="tv nt"><div class="tvh"><span class="live">ŽIVĚ</span><h2>Volební noc · ${r1?'1. kolo':'2. kolo'} prezidentských voleb</h2>${ctLogo(34)}<b class="clk" id="nclk">14:00</b></div>
-  <div class="ntbar"><div class="npb"><i id="npg"></i></div><div class="nst"><span id="nsc">SEČTENO 0 % OKRSKŮ</span><span id="nph" class="mut"></span><span>Platné hlasy <b id="nvalid">0</b></span><span>Neplatné <b id="ninv">0</b></span><span>Účast zatím <b id="nturn">–</b></span></div></div>
-  <div class="ntg"><div class="ntl"><div id="nrank"></div><div id="nalert"></div><div id="nstaff" class="nstaff"></div></div>
-  <div class="ntm">${mapSVG('n_')}<div class="mut sm" style="text-align:center">Klikni na kraj. Barva = kdo vede mezi sečtenými okrsky, sytost = kolik je sečteno.</div><div id="nmore"></div></div>
-  <div class="ntr"><div id="nstudio" class="studio"></div><div class="feedh">Zprávy ze studia</div><div id="nfeed" class="feed"></div></div></div>
-  <div class="ntt"><div class="ntctl" id="nctl"></div><div class="tl" id="ntl"></div></div>
-  <div id="nlow"></div><div class="strip"><i id="nclk2">${dt}</i><span id="nstr">Volební studio · herní simulace, okrsky jsou modelové</span><span style="flex:1"></span><button class="btn hid" id="ncont" onclick="nightNext()"></button></div></div>
-  <div class="nintro" id="nintro"><div class="nibox"><small>VOLEBNÍ NOC · BOJ O PRAŽSKÝ HRAD</small><h1>${r1?'1. kolo':'2. kolo'}</h1><p class="nilead">Volební místnosti jsou uzavřeny. Začíná sčítání hlasů. O výsledku prezidentských voleb rozhodnou voliči ze všech koutů České republiky.</p>
-  <div class="nigrid"><div><small>Datum voleb (herní)</small><b>${dt} 2030</b></div><div><small>Začátek přenosu</small><b>14:00</b></div><div><small>Kandidátů</small><b>${F.rk.length}</b></div><div><small>Okrsků v simulaci</small><b>${N}</b></div><div><small>Krajů</small><b>14</b></div><div><small>Odhad účasti</small><b>${pc(F.turnout)}</b></div><div><small>Odevzdaných hlasů</small><b>${fmt(F.res.total+F.inv)}</b></div></div>
-  ${ntHost()?`<button class="btn cta" onclick="ntGo()">Začít sledovat sčítání</button>`:`<p class="mut">Čeká se na hostitele, který spustí sčítání.</p>`}
-  <p class="mut sm" style="margin-top:12px">Herní simulace. Okrsky jsou modelové a nepředstavují skutečné rozdělení okrsků. Součet všech okrsků odpovídá výsledku voleb ve hře.</p></div></div>`;
-  bindNightTip();
-  mapZoom($('night').querySelector('svg.map'));
-  show('night');ntDraw();
-}
-function bindNightTip(){
-  bindLabel($('night'));
-  $('night').querySelectorAll('.reg').forEach(e=>{
-    e.onclick=()=>ntRegion(e.dataset.r);
-    e.onmousemove=ev=>{
-      const F=S.fin,k=NT.v!=null?NT.v:NT.k,s=F.snaps[k],r=e.dataset.r,g=s.regs[r],t=$('tip');
-      const ids=Object.keys(g.votes).sort((a,b)=>g.votes[b]-g.votes[a]).slice(0,3);
-      t.innerHTML=`<b>${RM[r].n}</b><span class="code">${RM[r].ab}</span><div class="mut sm">Sečteno ${g.n}/${g.N} okrsků (${Math.round(g.n/g.N*100)} %)</div><div style="margin-top:5px;display:grid;gap:2px">${g.valid?ids.map(id=>`<span>${av(CBY(id),14)} ${esc(CBY(id).name)} ${pc1(g.votes[id]/g.valid)}</span>`).join(''):'<span class="mut">Zatím bez výsledků</span>'}</div>`;
-      t.style.display='block';t.style.left=Math.min(innerWidth-290,ev.clientX+16)+'px';t.style.top=Math.min(innerHeight-190,ev.clientY+16)+'px';
-    };e.onmouseleave=hideTip;
-  });
-}
-function ntRegion(r){
-  const open=()=>{
-    const F=S.fin,k=NT.v!=null?NT.v:NT.k,s=F.snaps[k],g=s.regs[r];
-    const ids=F.rk.slice().sort((a,b)=>g.votes[b]-g.votes[a]);
-    const done=Math.min(g.N,g.n);
-    const towns={};F.pre.filter(p=>p.r===r).forEach(p=>{const t=towns[p.nm]=towns[p.nm]||{n:0,d:0,v:{}};t.n++;if(p.i<s.n){t.d++;F.rk.forEach(id=>t.v[id]=(t.v[id]||0)+p.v[id])}});
-    modal(`<div class="mg-top"><h2>${RM[r].n}</h2><button class="btn sm sec" onclick="closeModal()">Zavřít</button></div>
-    <p class="mut">Zpracováno: <b>${Math.round(done/g.N*100)} %</b> okrsků (${done} z ${g.N}) · účast zatím ${g.el?pc((g.valid+g.inv)/g.el):'–'} · odevzdáno ${fmt(g.valid+g.inv)} hlasů</p>
-    <div class="bars">${ids.map(id=>barRow(CBY(id),g.valid?g.votes[id]/g.valid:0,CBY(id).human)).join('')}</div>
-    <h3 style="margin-top:12px">Okrsky podle měst</h3><div class="twn">${Object.keys(towns).map(n=>{const t=towns[n],l=t.d?F.rk.slice().sort((a,b)=>t.v[b]-t.v[a])[0]:null;return `<div><b>${esc(n)}</b><span>${t.d}/${t.n} okrsků</span><span>${l?av(CBY(l),14)+' '+esc(CBY(l).name):'<i class="mut">čeká</i>'}</span></div>`}).join('')}</div>`,true);
-    $('mbox').className='box wide';window.__mre=open;
-  };open();
-}
-function ntMe(){return ME()||S.cands.find(c=>c.human)||null}
-function ntStaff(k,me){
-  const F=S.fin,s=F.snaps[k],pv=F.snaps[Math.max(0,k-1)];
-  if(!me||!s.rank.includes(me.id))return null;
-  const r=s.rank.indexOf(me.id)+1,sh=s.share[me.id],d=sh-pv.share[me.id],pr=s.n/F.pre.length;
-  const lead=s.share[s.rank[0]]-sh,gap3=s.rank[2]?sh-s.share[s.rank[2]]:1;
-  let mood=2;
-  if(F.round==='r1'){
-    if(r===1)mood=lead===0&&sh-s.share[s.rank[1]]>.03?4:3;
-    else if(r===2)mood=gap3>.01?3:2;
-    else mood=pr>.6&&gap3<-.03?0:1;
-  }else mood=r===1?(sh-s.share[s.rank[1]]>.03?4:3):(lead>.05&&pr>.5?0:lead>.02?1:2);
-  if(k===0)mood=2;
-  const moods=['Sklíčená','Skeptická','Napjatá','Optimistická','Nadšená'];
-  const who=['Volební manažer','Tiskový mluvčí','Analytik štábu'][k%3];
-  return {mood,moodTxt:moods[mood],r,sh,d,line:dp(L_STAFF[mood],k),who};
-}
-function ntRepAct(a){
-  const me=ntMe();if(!me)return;
-  if(NT.v!=null)return toast('Nejdřív se vrať na živý průběh.');
-  const s=ntStaff(NT.k,me);if(!s)return;
-  if(NT.k-NT.last<3&&a!=='wait')return toast('Štáb už nedávno vystoupil. Počkej pár aktualizací.');
-  const pr=S.fin.snaps[NT.k].n/S.fin.pre.length;
-  let t;
-  if(a==='wait')t='Štáb čeká na další výsledky. Reputace se nemění.';
-  else if(a==='stmt'){NT.rep+=1;NT.last=NT.k;t='Krátké stanovisko je venku. Zní věcně a nikoho neuráží (+1 reputace štábu).'}
-  else{if(pr<.5){NT.rep-=1;t='Tisková konference příliš brzy působí nervózně. Novináři se ptají, proč spěcháš (−1 reputace).'}else{NT.rep+=2;t='Tisková konference proběhla klidně a v pravý čas (+2 reputace).'}NT.last=NT.k}
-  NT.fl=(NT.fl||[]);NT.fl.unshift({k:NT.k,txt:t});toast(t);ntDraw();
-}
-function ntDraw(){
-  const F=S.fin;if(!F||!F.snaps)return;
-  const k=NT.v!=null?NT.v:NT.k,s=F.snaps[k],pv=F.snaps[Math.max(0,k-1)],N=F.pre.length,pr=s.n/N;
-  const mins=Math.round(pr*350)+5,hh=14+Math.floor(mins/60),mm=mins%60;
-  $('nclk').textContent=`${hh}:${String(mm).padStart(2,'0')}`;
-  $('npg').style.width=(pr*100)+'%';
-  const pct=k>=F.K?'100':(pr*100).toFixed(1).replace('.',',');
-  $('nsc').textContent=`SEČTENO ${pct} % OKRSKŮ (${s.n} z ${N})`;
-  $('nph').textContent=k===0?'Čeká se na první okrsky':'Právě přicházejí: '+(TYN[s.ty]||'');
-  $('nvalid').textContent=fmt(s.valid);$('ninv').textContent=fmt(s.inv);$('nturn').textContent=s.el?pc((s.valid+s.inv)/s.el):'–';
-  // žebříček s animací změny pořadí
-  const box=$('nrank'),old={};box.querySelectorAll('[data-id]').forEach(e=>old[e.dataset.id]=e.getBoundingClientRect().top);
-  const cut=F.round==='r1'&&F.winner==null;
-  box.innerHTML=`<div class="rh">Průběžné pořadí <span class="mut sm">(není definitivní)</span></div>`+s.rank.map((id,i)=>{
-    const c=CBY(id),j=pv.rank.indexOf(id),mv=k===0?0:j-i,d=(s.share[id]-pv.share[id]);
-    return `${i===2&&cut&&k>0?'<div class="cutl">postup do 2. kola</div>':''}<div class="rk ${c.human?'me':''}" data-id="${id}"><span class="no">${i+1}</span><span class="mv ${mv>0?'up':mv<0?'dn':''}">${mv>0?'▲'+mv:mv<0?'▼'+(-mv):'•'}</span>${av(c,30)}<div class="nm"><b>${esc(c.name)}</b><span class="mut sm">${fmt(s.tot[id])} hlasů</span><div class="bar2"><i style="width:${(s.share[id]*100).toFixed(1)}%;background:${c.color}"></i></div></div><div class="pc"><b>${(s.share[id]*100).toFixed(2).replace('.',',')} %</b><span class="${d>0?'up':d<0?'dn':''}">${k===0?'':(d>=0?'+':'')+(d*100).toFixed(2).replace('.',',')}</span></div></div>`}).join('');
-  box.querySelectorAll('[data-id]').forEach(e=>{const o=old[e.dataset.id];if(o==null)return;const dy=o-e.getBoundingClientRect().top;if(Math.abs(dy)>2&&e.animate)e.animate([{transform:`translateY(${dy}px)`},{transform:'none'}],{duration:500,easing:'ease'})});
-  // upozornění
-  let al='';
-  if(k>0&&k<F.K){
-    const r=s.rank,g23=r[2]?s.share[r[1]]-s.share[r[2]]:1,g12=s.share[r[0]]-s.share[r[1]];
-    if(F.round==='r1'&&r[2]&&g23<.01&&pr<.97)al=`Rozdíl mezi druhým a třetím kandidátem je minimální (${pp(g23)}). O postupujících může rozhodnout ještě velká část nezpracovaných okrsků.`;
-    else if(F.round==='r2'&&g12<.015&&pr<.97)al=`Rozdíl mezi kandidáty je jen ${pp(g12)}. O vítězi může rozhodnout ještě velká část nezpracovaných okrsků.`;
-    else if(s.share[r[0]]>.5&&pr<.97)al=`Průběžně vede kandidát s více než 50 % sečtených hlasů. Výsledek ale ještě není definitivní.`;
-  }
-  $('nalert').innerHTML=al?`<div class="alrt">${al}</div>`:'';
-  // mapa
-  fillMap('n_',r=>{const g=s.regs[r];if(!g.n||!g.valid)return['#5b6b86',1];const l=Object.keys(g.votes).sort((a,b)=>g.votes[b]-g.votes[a])[0];return[CBY(l).color,(.3+.7*(g.n/g.N)).toFixed(2)]});
-  // studio + zprávy
-  const st=F.st[Math.max(0,k-1)];
-  $('nstudio').innerHTML=k===0?`<div class="bub2"><b>Moderátorka studia</b><p>Dobrý večer. Volební místnosti jsou uzavřeny a my sledujeme, jak se do studia dostávají první okrsky.</p></div>`:`<div class="bub2"><b>Moderátorka studia</b><p>${esc(st.mod)}</p></div><div class="bub2 an"><b>Volební analytik</b><p>${esc(st.ana)}</p></div>`;
-  const evs=F.ev.filter(e=>e.k<=k).slice(-14).reverse();
-  $('nfeed').innerHTML=evs.map(e=>`<div class="fe"><i>${e.tag}</i><span>${esc(e.txt)}</span></div>`).join('')||'<div class="mut sm">Zatím žádné výsledky.</div>';
-  // štáb hráče
-  const me=ntMe(),sf=me&&ntStaff(k,me),box2=$('nstaff');
-  if(me&&sf){
-    const dl=S.dl?S.dl.filter(x=>(x.a===me.id||x.b===me.id)&&['sent','active'].includes(x.st)).length:0,nm=S.msgs?S.msgs.filter(m=>m.to===me.id&&!(me.read||[]).includes(m.id)).length:0;
-    box2.innerHTML=`<div class="rh">Co se děje v mém štábu</div><div class="sfm"><span class="md m${sf.mood}">${sf.moodTxt}</span><span>Jsi na <b>${sf.r}. místě</b> s <b>${(sf.sh*100).toFixed(2).replace('.',',')} %</b></span></div><p class="sfl"><b>${sf.who}:</b> ${esc(sf.line)}</p>${NT.fl&&NT.fl[0]?`<p class="sfl mut">Poslední: ${esc(NT.fl[0].txt)}</p>`:''}<div class="row sfb"><button class="btn sec sm" onclick="ntRepAct('wait')">Počkat</button><button class="btn sec sm" onclick="ntRepAct('stmt')">Krátké stanovisko</button><button class="btn sec sm" onclick="ntRepAct('press')">Tisková konference</button></div><div class="row sfb"><button class="btn sec sm" onclick="openMsgs()">Zprávy a dohody ${nm||dl?'('+(nm||dl)+')':''}</button><span class="mut sm">Reputace štábu: <b>${NT.rep}</b> (neovlivňuje hlasy)</span></div>`;
-  }else box2.innerHTML='';
-  // ovládání + časová osa
-  $('nctl').innerHTML=ntHost()?`<button class="btn sm" onclick="ntPause()" ${NT.go?'':'disabled'}>${NT.pause?'Pokračovat':'Pozastavit'}</button><button class="btn sm sec" onclick="ntNext()" ${NT.go&&NT.k<F.K?'':'disabled'}>Další aktualizace</button><button class="btn sm sec" onclick="ntSpeed(-1)" aria-label="Zpomalit">−</button><b class="spd">${SPD[NT.sp][0]}</b><button class="btn sm sec" onclick="ntSpeed(1)" aria-label="Zrychlit">+</button><span class="mut sm">${NT.k>=F.K?'Hotovo':NT.go?(NT.pause?'Pozastaveno':'Další aktualizace za '+(SPD[NT.sp][1]/1000).toFixed(1).replace('.',',')+' s'):'Čeká se na start'}</span>${NT.v!=null?'<button class="btn sm red" onclick="ntView(null)">Zpět na živě</button>':''}`:`<span class="mut sm">Tempo řídí hostitel · ${SPD[NT.sp][0]}${NT.pause?' · pozastaveno':''}</span>${NT.v!=null?'<button class="btn sm red" onclick="ntView(null)">Zpět na živě</button>':''}<button class="btn sm sec" onclick="ntReplay()">Přehrát od začátku</button>`;
-  $('ntl').innerHTML=Array.from({length:F.K+1},(_,i)=>`<button class="${i<=NT.k?'on':''} ${i===k?'cur':''}" ${i>NT.k?'disabled':''} title="${i?'Aktualizace '+i:'Start'}" onclick="ntView(${i})"></button>`).join('');
-  if(window.__mre&&$('modal').classList.contains('on')&&NT.v==null)window.__mre();
-}
-function finishNight(){
-  const F=S.fin,w=F.winner&&CBY(F.winner),rk=F.rk;clearTimeout(NT.tm);
-  let t,s,strip;
-  if(w){
-    const l=CBY(rk[1]);
-    t=`${esc(w.name.toUpperCase())} ${verb(w,'VYHRÁL','VYHRÁLA')} VOLBY`;
-    s=`${verb(w,'Stal se novým prezidentem','Stala se novou prezidentkou')} České republiky. Heslo kampaně: „${esc(w.slogan)}“`;
-    strip=`Ve volebním štábu ${esc(w.name)} propukla radost. ${esc(l.name)} ${verb(l,'uznal','uznala')} výsledek.`;snd('win');
-  }else{
-    const a=CBY(rk[0]),b=CBY(rk[1]);
-    t='PRVNÍ KOLO JE SEČTENO';s=`Do druhého kola postupují ${esc(a.name)} a ${esc(b.name)}.`;strip='Žádný kandidát nezískal více než polovinu platných hlasů.';snd('ok');
-  }
-  if($('nlow'))$('nlow').innerHTML=`<div class="lower"><h3>${t}</h3><p>${s}</p></div>`;
-  if($('nstr'))$('nstr').textContent=strip;
-  const b=$('ncont');if(b&&NET.role!=='client'){b.classList.remove('hid');b.textContent=w?'Vyhlášení vítěze':'Pokračovat do 2. kola'}
-  if(NET.role!=='client')setTimeout(()=>{if(w)winnerScreen();else qualScreen()},2200);
-}
-function speech(c,w,F){
-  const m=F.res.nat[w.id]/F.res.total-F.res.nat[F.rk[1]]/F.res.total,close=m<.04;
-  const won=c.id===w.id;
-  if(won)return dp(close?['Děkuji všem, kteří v mě věřili. Vítězství je těsné a zavazuje mě k tomu, abych byl prezidentem i těch, kdo mě nevolili.','Rozdíl je malý, o to víc si vážím každého hlasu. Budu prezidentem všech lidí v zemi.']:['Děkuji vám za silný mandát. Slibuji, že ho nepromarním a budu pracovat pro celou zemi.','Dnes večer rozhodli voliči a rozhodli jasně. Děkuji každému, kdo šel k volbám.'],F.res.total);
-  return dp(close?['Rozdíl byl velmi malý. Gratuluji vítězi a děkuji svým voličům za podporu.','Prohrál jsem těsně, ale nepolevím v práci pro lidi, kteří mi věřili.']:['Výsledek respektuji. Gratuluji vítězi a děkuji všem, kdo mě podpořili.','Voliči rozhodli. Děkuji svému týmu a všem, kdo se do kampaně zapojili.'],F.res.total+7);
-}
-function winnerScreen(){
-  const F=S.fin,w=CBY(F.winner),l=CBY(F.rk[1]),me=ntMe(),nat=F.res.nat;
-  const marg=(nat[w.id]-nat[l.id])/F.res.total;
-  const mine=me&&me.id!==w.id&&F.rk.includes(me.id)?`<div class="spch"><b>${esc(me.name)} ${verb(me,'prohrál','prohrála')} volby</b> a skončil${me.g==='f'?'a':''} na ${F.rk.indexOf(me.id)+1}. místě. „${esc(speech(me,w,F))}“</div>`:me&&me.id===w.id?`<div class="spch"><b>Tvoje kampaň vyhrála.</b></div>`:'';
-  modal(`<div class="win"><small>ČESKÁ REPUBLIKA ZVOLILA NOVÉHO PREZIDENTA</small><div class="wav">${av(w,96)}</div><h1>${esc(w.name)}</h1><div class="wp">${pc(nat[w.id]/F.res.total)}</div><div class="wgrid"><div><small>Hlasů</small><b>${fmt(nat[w.id])}</b></div><div><small>Účast</small><b>${pc(F.turnout)}</b></div><div><small>Náskok před druhým</small><b>${pp(marg)}</b></div></div>
-  <div class="spch"><b>Projev vítěze:</b> „${esc(speech(w,w,F))}“</div><div class="spch"><b>Reakce soupeře (${esc(l.name)}):</b> „${esc(speech(l,w,F))}“</div>${mine}
-  <div class="row" style="margin-top:14px;justify-content:center"><button class="btn cta" onclick="summary()">Statistiky a hodnocení kampaně</button></div></div>`);
-}
-function qualScreen(){
-  const F=S.fin,a=CBY(F.rk[0]),b=CBY(F.rk[1]),nat=F.res.nat;
-  modal(`<div class="win"><small>PRVNÍ KOLO JE SEČTENO</small><h2 style="margin:6px 0 10px">Do druhého kola postupují</h2><div class="qrow">${[a,b].map(c=>`<div class="qc">${av(c,72)}<b>${esc(c.name)}</b><span class="wp" style="font-size:34px">${pc(nat[c.id]/F.res.total)}</span><span class="mut">${fmt(nat[c.id])} hlasů</span></div>`).join('')}</div>
-  <div class="wgrid"><div><small>Účast</small><b>${pc(F.turnout)}</b></div><div><small>Rozdíl postupujících</small><b>${pp((nat[a.id]-nat[b.id])/F.res.total)}</b></div><div><small>Náskok před 3. místem</small><b>${F.rk[2]?pp((nat[b.id]-nat[F.rk[2]])/F.res.total):'–'}</b></div></div>
-  <table class="t" style="margin-top:10px"><tr><th>Kandidát</th><th class="r">Hlasy</th><th class="r">Podíl</th></tr>${F.rk.map(id=>`<tr><td>${av(CBY(id),18)}${esc(CBY(id).name)}</td><td class="r">${fmt(nat[id])}</td><td class="r">${pc(nat[id]/F.res.total)}</td></tr>`).join('')}</table>
-  <div class="row" style="margin-top:14px;justify-content:center"><button class="btn cta" onclick="closeModal();nightNext()">Pokračovat do 2. kola</button></div></div>`);
-}
-function nightNext(){
-  const F=S.fin;
-  if(!F.winner){S.r1={res:F.res,reg:F.res.reg};closeModal();prepR2();return}
-  winnerScreen();
-}
-function rankChart(F){
-  const W=560,H=190,pd=30,K=F.K;let mx=0;
-  F.snaps.slice(2).forEach(s=>F.rk.forEach(id=>mx=Math.max(mx,s.share[id])));mx=Math.ceil(mx*20)/20+.02;
-  const X=k=>pd+(k-1)/(K-1)*(W-pd-8),Y=v=>H-18-(v/mx)*(H-30);
-  let h=`<svg viewBox="0 0 ${W} ${H}" class="rch" role="img" aria-label="Vývoj průběžného podílu hlasů">`;
-  for(let v=0;v<=mx;v+=.1)h+=`<line x1="${pd}" x2="${W-8}" y1="${Y(v)}" y2="${Y(v)}" stroke="#ffffff22"/><text x="2" y="${Y(v)+4}" font-size="10" fill="#9fb4d8">${Math.round(v*100)} %</text>`;
-  F.rk.forEach(id=>{const pts=F.snaps.slice(1).map((s,i)=>`${X(i+1).toFixed(1)},${Y(s.share[id]).toFixed(1)}`).join(' ');h+=`<polyline fill="none" stroke="${CBY(id).color}" stroke-width="2.4" points="${pts}"/>`});
-  return h+`<text x="${pd}" y="${H-3}" font-size="10" fill="#9fb4d8">začátek sčítání</text><text x="${W-8}" y="${H-3}" font-size="10" text-anchor="end" fill="#9fb4d8">konec</text></svg>`;
-}
-function summary(){
-  const F=S.fin,won={};F.rk.forEach(id=>won[id]=0);
-  RG.forEach(R=>won[leaderOf(F.res.reg[R.id])]++);
-  const w=CBY(F.winner),me=ntMe(),nat=F.res.nat;
-  const reg=(id,hi)=>RG.slice().sort((a,b)=>hi?F.res.reg[b.id].shares[id]-F.res.reg[a.id].shares[id]:F.res.reg[a.id].shares[id]-F.res.reg[b.id].shares[id])[0];
-  const lastPoll=me&&S.pollH&&S.pollH[me.id]&&S.pollH[me.id].slice(-1)[0];
-  const acts=me&&me.acts?Object.keys(me.acts).sort((a,b)=>me.acts[b]-me.acts[a]).slice(0,4).map(k=>`${(ACT[k]||{n:k}).n} (${me.acts[k]}×)`).join(', '):'';
-  const deals=me&&S.dl?S.dl.filter(d=>(d.a===me.id||d.b===me.id)&&['active','done','broken','refused'].includes(d.st)):[];
-  const ev=me?`<h3 style="margin-top:14px">Hodnocení mé kampaně</h3><ul class="evl2"><li><b>Peníze:</b> utraceno ${mil(me.spent||0)}, zbývá ${mil(me.money)}.</li><li><b>Nejčastější akce:</b> ${acts||'žádné zaznamenané'}.</li><li><b>Nejsilnější kraj:</b> ${RM[reg(me.id,1).id].n} (${pc(F.res.reg[reg(me.id,1).id].shares[me.id]||0)}), <b>nejslabší:</b> ${RM[reg(me.id,0).id].n} (${pc(F.res.reg[reg(me.id,0).id].shares[me.id]||0)}).</li><li><b>Poslední průzkum proti výsledku:</b> ${lastPoll!=null?`${pc(lastPoll)} → ${pc((nat[me.id]||0)/F.res.total)}`:'bez průzkumu'}${lastPoll!=null?` (rozdíl ${pp((nat[me.id]||0)/F.res.total-lastPoll)})`:''}.</li><li><b>Dohody:</b> ${deals.length?deals.map(d=>DT[d.t].n+' – '+DST[d.st].toLowerCase()).join('; '):'žádné'}.</li><li><b>Reputace štábu ve volební noci:</b> ${NT.rep||0}.</li></ul>`:'';
-  modal(`<div class="mg-top"><h2>Statistiky voleb</h2></div><p style="font-size:18px"><b>${esc(w.name)}</b> ${verb(w,'obsadil','obsadila')} Hrad se ziskem ${pc(nat[w.id]/F.res.total)} hlasů. Účast ${pc(F.turnout)}.</p>
-  <table class="t"><tr><th>Kandidát</th><th class="r">Hlasy</th><th class="r">Podíl</th><th class="r">Kraje</th><th>Nejsilnější / nejslabší kraj</th></tr>${F.rk.map(id=>{const c=CBY(id);return `<tr><td>${av(c,20)}${esc(c.name)}</td><td class="r">${fmt(nat[id])}</td><td class="r">${pc(nat[id]/F.res.total)}</td><td class="r">${won[id]}/14</td><td class="sm">${RM[reg(id,1).id].ab} / ${RM[reg(id,0).id].ab}</td></tr>`}).join('')}</table>
-  <h3 style="margin-top:14px">Jak se vyvíjelo pořadí během sčítání</h3>${rankChart(F)}<div class="legend">${F.rk.map(id=>`<span>${av(CBY(id),14)} ${esc(CBY(id).name)}</span>`).join('')}</div>
-  <div class="row" style="margin-top:8px"><button class="btn sec sm" onclick="closeModal();ntReplay();show('night')">Přehrát volební noc zpětně</button></div>${ev}
-  <p style="margin-top:16px"><button class="btn" onclick="closeModal();show('menu')">Hrát znovu</button> <button class="btn sec" onclick="closeModal()">Zavřít</button></p>`);
-  $('mbox').className='box wide';
 }
 
 </script>
