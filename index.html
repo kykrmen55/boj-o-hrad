@@ -395,6 +395,7 @@ svg.map{touch-action:pan-y}svg.map.zm{touch-action:none}
 .rpop{position:fixed;left:0;top:0;bottom:auto;right:auto;width:min(340px,calc(100vw - 16px));max-height:60vh;overflow:auto;z-index:80;padding:10px 12px;font-size:13px;animation:none}
 .rpop:not(.pin){pointer-events:none}
 .rpop .rp-h b{font-size:20px!important}.rpop .fit b{font-size:34px}.rpop .is{font-size:12.5px}
+.wcards.one{grid-template-columns:1fr}.wcards.one .wc{min-height:56px;align-items:center}
 
 </style>
 </head>
@@ -1550,8 +1551,8 @@ const DST={sent:'Čeká na odpověď',active:'Aktivní',done:'Splněna',refused:
 const TNM=k=>TOP[k][1];
 function msgTxt(tp,tone,kind,T){
   const n=TNM(tp);
-  if(kind==='atk'){const t=T?T.name:'můj soupeř';return tone==='pos'?[`${t} nabízí v tématu „${n}“ jiné řešení než já. Věřím, že moje je realističtější.`,`V tématu „${n}“ se s kandidátem ${t} neshodneme. Lidé si zaslouží srovnání.`]:tone==='agr'?[`Postoj kandidáta ${t} k tématu „${n}“ neobstojí. Rozdíl mezi námi je výrazný.`,`Kandidát ${t} v tématu „${n}“ mluví a nekoná. Chci to veřejně připomenout.`]:[`Kandidát ${t} lidi v tématu „${n}“ dlouho přehlížel. Dost bylo vytáček!`,`Téma „${n}“ je příliš důležité na to, aby ho řídil ${t}.`]}
-  return tone==='pos'?[`Chci řešit téma „${n}“ konkrétně: méně slibů, více výsledků.`,`Moje priorita v tématu „${n}“ je řešení, které lidé skutečně pocítí.`]:tone==='agr'?[`Můj přístup k tématu „${n}“ se od návrhů ostatních kandidátů výrazně liší a umím to doložit.`,`V tématu „${n}“ nestačí slogany. Chci porovnat programy a čísla.`]:[`Téma „${n}“ nesmí zůstat stranou! Je čas, aby se s ním konečně něco udělalo.`,`Lidé mají právo chtít od politiků v tématu „${n}“ víc. Postavím se za ně.`]
+  if(kind==='atk'){const t=T?T.name:'můj soupeř';return tone==='pos'?[`${t} nabízí v tématu „${n}“ jiné řešení než já. Věřím, že moje je realističtější.`,`V tématu „${n}“ se s kandidátem ${t} neshodneme. Lidé si zaslouží srovnání.`,`Voliči by měli znát rozdíl mezi mým a Vaším programem v tématu „${n}“, pane kandidáte ${t}.`]:tone==='agr'?[`Postoj kandidáta ${t} k tématu „${n}“ neobstojí. Rozdíl mezi námi je výrazný.`,`Kandidát ${t} v tématu „${n}“ mluví a nekoná. Chci to veřejně připomenout.`,`Čísla v tématu „${n}“ kandidátovi ${t} nesedí. Rád(a) je veřejně srovnám.`]:[`Kandidát ${t} lidi v tématu „${n}“ dlouho přehlížel. Dost bylo vytáček!`,`Téma „${n}“ je příliš důležité na to, aby ho řídil ${t}.`,`Lidé si v tématu „${n}“ zaslouží víc než prázdná slova kandidáta ${t}.`]}
+  return tone==='pos'?[`Chci řešit téma „${n}“ konkrétně: méně slibů, více výsledků.`,`Moje priorita v tématu „${n}“ je řešení, které lidé skutečně pocítí.`,`V tématu „${n}“ nabízím konkrétní plán a chci o něm mluvit s lidmi v celé zemi.`]:tone==='agr'?[`Můj přístup k tématu „${n}“ se od návrhů ostatních kandidátů výrazně liší a umím to doložit.`,`V tématu „${n}“ nestačí slogany. Chci porovnat programy a čísla.`,`Moje řešení tématu „${n}“ se liší od ostatních. Rozdíly jsou veřejně dohledatelné.`]:[`Téma „${n}“ nesmí zůstat stranou! Je čas, aby se s ním konečně něco udělalo.`,`Lidé mají právo chtít od politiků v tématu „${n}“ víc. Postavím se za ně.`,`Téma „${n}“ patří do středu pozornosti. Nenechme ho zapadnout!`]
 }
 /* ---------- výpočet dopadu ---------- */
 function msgFx(c,m){
@@ -1585,7 +1586,8 @@ function msgCore(c,m){
   if(c.ap<1)return{err:'Nemáš akční bod.'};
   if(c.money<cost)return{err:'Nemáš dost peněz ('+mil(cost)+').'};
   m.topic=TOP[m.topic]?m.topic:c.focus[0];m.tone=TONE[m.tone]?m.tone:'pos';
-  const txt=String(m.text||'').slice(0,160);
+  const kind=m.k==='atk'?'atk':'pub',vs=msgTxt(m.topic,m.tone,kind,m.to&&CBY(m.to)?CBY(m.to):null);
+  const txt=(m.k==='deal'||m.k==='joint')?'':(vs.includes(m.text)?m.text:vs[0]);
   const pre=natSh(c.id),preT=m.to&&CBY(m.to)?natSh(m.to):null;
   if(m.k==='pub'||m.k==='stmt'){
     if(m.k==='stmt')m.aud='all';
@@ -1902,7 +1904,7 @@ function wizCheck(){
   if(st==='terms'){const t=DT[W.dt];if(t&&t.reg&&!W.r)return'Vyber kraj.';if(t&&t.topic&&!W.topic)return'Vyber téma.'}
   return null;
 }
-function wizTxt(){if(W.txt)return W.txt;if(W.k==='deal'||W.k==='joint'){return(W.dt&&DT[W.dt]?'Navrhuji spolupráci: '+DT[W.dt].n.toLowerCase()+'. Myslím, že se na tom shodneme.':'')}return msgTxt(W.topic||ME().focus[0],W.tone||'pos',W.k==='atk'?'atk':'pub',W.to?CBY(W.to):null)[W.v||0]}
+function wizTxt(){if(W.k==='deal'||W.k==='joint'){return(W.dt&&DT[W.dt]?'Navrhuji spolupráci: '+DT[W.dt].n.toLowerCase()+'. Myslím, že se na tom shodneme.':'')}return msgTxt(W.topic||ME().focus[0],W.tone||'pos',W.k==='atk'?'atk':'pub',W.to?CBY(W.to):null)[W.v||0]}
 function wizHTML(c){
   const st=W.steps[W.i],n=W.steps.length;
   const ttl={type:'Co chceš udělat?',aud:'Komu je zpráva určena?',to:W.k==='atk'?'Koho kritizuješ?':'Komu nabídku posíláš?',topic:'Vyber téma',tone:'Tón sdělení',dtype:'Typ dohody',terms:'Podmínky dohody',text:'Připrav obsah',prev:'Zkontroluj a odešli'}[st];
@@ -1930,8 +1932,8 @@ function wizHTML(c){
     h+=`<p class="mut sm">${t.d}</p>`;
   }else if(st==='text'){
     const vs=(W.k==='deal'||W.k==='joint')?[]:msgTxt(W.topic||c.focus[0],W.tone||'pos',W.k==='atk'?'atk':'pub',W.to?CBY(W.to):null);
-    h+=vs.map((v,i)=>`<button class="wc ${!W.custom&&(W.v||0)===i?'on':''}" onclick="W.v=${i};W.custom=0;W.txt='';msgRender()"><span>${esc(v)}</span></button>`).join('');
-    h+=`<label class="wl">Nebo vlastní text</label><textarea maxlength="160" oninput="W.txt=this.value;W.custom=!!this.value" placeholder="Volitelný vlastní text">${esc(W.custom?W.txt:'')}</textarea><p class="mut sm">Hra nerozumí významu psaného textu. Účinek určují jen tvoje volby: téma, tón, adresát a tvoje schopnosti.</p>`;
+    if(vs.length)h+='<div class="wcards one">'+vs.map((v,i)=>`<button class="wc ${(W.v||0)===i?'on':''}" onclick="W.v=${i};W.txt='';msgRender()"><span>${esc(v)}</span></button>`).join('')+'</div><p class="mut sm">Formulace jsou připravené podle tématu a tónu. Účinek závisí na tvém výběru: téma, tón, adresát a tvoje schopnosti.</p>';
+    else h+='<p class="mut">Nabídka se odešle ve standardním znění. Podmínky jsi už nastavil(a) v předchozím kroku.</p>';
   }else if(st==='prev'){
     const m=wizMsg(),pv=(m.k==='deal'||m.k==='joint')?null:msgFx(c,m);
     const priv=MK[W.k].pr;
