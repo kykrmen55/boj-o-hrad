@@ -1318,7 +1318,7 @@ function showMe(){
 
 /* ====================== PŘIBLÍŽENÍ MAPY ====================== */
 function mapZoom(svg){
-  if(!svg||svg.__z)return;svg.__z=1;
+  if(!svg||svg.__z||!matchMedia('(hover:none)').matches)return;svg.__z=1;
   const B={x:-6,y:-6,w:288,h:172},v={...B},P=new Map();let moved=0,pd=0;
   const wrap=svg.parentElement;wrap.style.position='relative';
   const apply=()=>{v.w=clamp(v.w,B.w/6,B.w);v.h=v.w*B.h/B.w;v.x=clamp(v.x,B.x-12,B.x+B.w-v.w+12);v.y=clamp(v.y,B.y-8,B.y+B.h-v.h+8);svg.setAttribute('viewBox',`${v.x.toFixed(2)} ${v.y.toFixed(2)} ${v.w.toFixed(2)} ${v.h.toFixed(2)}`);svg.classList.toggle('zm',v.w<B.w-.5)};
