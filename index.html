@@ -378,6 +378,21 @@ html,body{overflow:hidden;height:100%}
 }
 @media(max-width:420px){.tiles{grid-template-columns:1fr!important}}
 
+svg.map{touch-action:pan-y}svg.map.zm{touch-action:none}
+.mz{position:absolute;right:6px;bottom:6px;display:grid;gap:4px;z-index:3}
+.mz button{width:40px;height:40px;background:#071a3dd9;border:1px solid #ffffff44;color:#fff;font-size:20px;font-weight:700;line-height:1}
+.mz button:hover{background:#fff;color:#7a0c10}
+@media(max-width:820px){
+ .hm{display:none!important}
+ .hud{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}
+ .hud>*{order:3}.hud>.ctl,.hud>.ph{order:1}.hud>.mnu{order:2;margin-left:auto}
+ .hud .ph{flex:1 1 100px;min-width:0}.hud>span[style*="flex:1"]{display:none}
+ .hud>.pill:not(.hm){min-width:0}.hud>.pill:nth-of-type(1){flex:1 1 150px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+ .hud .ap{margin-left:auto}
+ #game{padding-bottom:84px}
+ .legend{padding-bottom:6px}
+}
+
 </style>
 </head>
 <body>
@@ -888,7 +903,7 @@ function renderGame(){
   const sig=S.phase==='sig';
   $('game').innerHTML=`<div class="hud pn" id="hud"></div><div class="grid"><div class="card"><div class="mut sm" id="mapnote"></div><div class="mapwrap">${mapSVG('g_')}</div><div class="legend" id="legend"></div><div class="rpop hid" id="rinfo"></div></div><div class="card ovc" id="ovc"></div><div class="rcol"><div class="card" id="actp"></div><div class="hid" id="side"></div></div></div><div class="ticker"><b>${ctLogo(16)} ZPRÁVY</b><div class="tk"><span>${S.ticker.map(esc).join(' &nbsp;•&nbsp; ')}</span></div></div>`;
   $('game').querySelectorAll('.reg').forEach(e=>{e.onclick=()=>{S.sel=e.dataset.r;S.pop=1;snd('click');paintGame()}});
-  bindLabel($('game'));bindHover();
+  bindLabel($('game'));bindHover();mapZoom($('game').querySelector('svg.map'));
   paintGame();
 }
 function ME(){if(NET.role==='client')return S&&CBY(NET.me);return S&&S.cands.find(c=>c.human&&!c.peer)}
@@ -898,7 +913,7 @@ function paintGame(){
   const rivals=S.cands.filter(x=>x.alive&&x!==c);
   if(!S.negT||!rivals.find(x=>x.id===S.negT))S.negT=rivals[0]&&rivals[0].id;
   if(!S.topicSel||!c.focus.includes(S.topicSel))S.topicSel=c.focus[0];
-  $('hud').innerHTML=`${ctLogo(30)}<div class="ph"><b>${phn}</b><div class="wk">${Array.from({length:S.weeks},(_,i)=>`<i class="${i<S.week?'d':i===S.week?'n':''}"></i>`).join('')}</div></div><span class="pill" style="border-color:${c.color}">${av(c,24)}${esc(c.name)}</span><span class="pill">${ic('coin',16)} ${mil(c.money)}</span><span class="ap" title="Akční body">${[0,1,2].map(i=>`<i class="${i<c.ap?'':'u'}"></i>`).join('')}</span><span class="pill">${focusIcons(c)}</span>${mine?'':`<span class="pill" style="border-color:#ff4a52">Na tahu: ${S.cur?esc(S.cur.name):'nikdo'}</span>`}<span style="flex:1"></span><button class="btn sec sm" onclick="showSide()">${sig?'Podpisy':'Průzkum'}</button>${sndBtn()}<button class="btn sec sm" onclick="if(confirm('Opravdu skončit hru?'))show('menu')">Menu</button>`;
+  $('hud').innerHTML=`${ctLogo(30)}<div class="ph"><b>${phn}</b><div class="wk">${Array.from({length:S.weeks},(_,i)=>`<i class="${i<S.week?'d':i===S.week?'n':''}"></i>`).join('')}</div></div><span class="pill" style="border-color:${c.color}">${av(c,24)}${esc(c.name)}</span><span class="pill">${ic('coin',16)} ${mil(c.money)}</span><span class="ap" title="Akční body">${[0,1,2].map(i=>`<i class="${i<c.ap?'':'u'}"></i>`).join('')}</span><span class="pill hm">${focusIcons(c)}</span>${mine?'':`<span class="pill" style="border-color:#ff4a52">Na tahu: ${S.cur?esc(S.cur.name):'nikdo'}</span>`}<span style="flex:1"></span><button class="btn sec sm hm" onclick="showSide()">${sig?'Podpisy':'Průzkum'}</button><span class="hm">${sndBtn()}</span><button class="btn sec sm mnu" onclick="if(confirm('Opravdu skončit hru?'))show('menu')">Menu</button>`;
   let res=null;
   if(sig){
     fillMap('g_',r=>c.visits[r]?[c.color,(.25+.75*Math.min(1,c.visits[r]/3)).toFixed(2)]:['#5b6b86',1]);
@@ -1122,6 +1137,7 @@ function launch(){
   }
   SETUP.slots.slice(1).forEach(s=>slots.push(mk(s)));
   const used=[];slots.forEach(s=>{if(used.includes(s.color))s.color=COLORS.find(c=>!used.includes(c))||s.color;used.push(s.color)});
+  {const seen=new Set();slots.forEach(s=>{if(seen.has(s.name)&&!s.human){const n=NAME_POOL.find(x=>!seen.has(x[0])&&!slots.some(q=>q.name===x[0]));if(n){s.name=n[0];s.g=n[1]}}seen.add(s.name)})}
   const cfg={mode:SETUP.mode,diff:SETUP.diff,slots};
   if(NET.role==='host'){NET.started=true;peers.forEach(p=>sendTo(p,{t:'start',me:'c'+(1+peers.indexOf(p))}))}
   loading(['Připravuji kampaň…','Rozdávám volební plakáty…','Otevírám štáby…'],2200,()=>startGame(cfg));
@@ -1281,6 +1297,37 @@ function showTeam(){
 function showMe(){
   const c=ME();if(!c)return;
   modal(`<div class="mg-top"><h2>${esc(c.name)}</h2><button class="btn sm sec" onclick="closeModal()">Zavřít</button></div><p class="mut">„${esc(c.slogan)}“ · ${PERS?'':''}Rozpočet ${mil(c.money)} · akční body ${c.ap}/3</p><div class="wcards">${TK.map(k=>`<div class="wc"><b>${ti(k,18)} ${TNM(k)}</b><span>Důvěryhodnost ${Math.round(c.cred[k]*100)} %</span></div>`).join('')}</div>`,true);
+}
+
+/* ====================== PŘIBLÍŽENÍ MAPY ====================== */
+function mapZoom(svg){
+  if(!svg||svg.__z)return;svg.__z=1;
+  const B={x:-6,y:-6,w:288,h:172},v={...B},P=new Map();let moved=0,pd=0;
+  const wrap=svg.parentElement;wrap.style.position='relative';
+  const apply=()=>{v.w=clamp(v.w,B.w/6,B.w);v.h=v.w*B.h/B.w;v.x=clamp(v.x,B.x-12,B.x+B.w-v.w+12);v.y=clamp(v.y,B.y-8,B.y+B.h-v.h+8);svg.setAttribute('viewBox',`${v.x.toFixed(2)} ${v.y.toFixed(2)} ${v.w.toFixed(2)} ${v.h.toFixed(2)}`);svg.classList.toggle('zm',v.w<B.w-.5)};
+  const pt=(x,y)=>{const m=svg.getScreenCTM();return m?new DOMPoint(x,y).matrixTransform(m.inverse()):{x:0,y:0}};
+  const zoomAt=(cx,cy,f)=>{const p=pt(cx,cy),nw=clamp(v.w/f,B.w/6,B.w),k=nw/v.w;v.x=p.x-(p.x-v.x)*k;v.y=p.y-(p.y-v.y)*k;v.w=nw;apply()};
+  const pan=(dx,dy)=>{const m=svg.getScreenCTM();if(!m)return;v.x-=dx/m.a;v.y-=dy/m.d;apply()};
+  svg.addEventListener('wheel',e=>{e.preventDefault();zoomAt(e.clientX,e.clientY,e.deltaY<0?1.25:.8)},{passive:false});
+  svg.addEventListener('pointerdown',e=>{P.set(e.pointerId,{x:e.clientX,y:e.clientY});if(P.size===1)moved=0;if(P.size===2){const a=[...P.values()];pd=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)}});
+  svg.addEventListener('pointermove',e=>{
+    const o=P.get(e.pointerId);if(!o)return;
+    if(P.size===2){
+      const a0=[...P.values()],c0={x:(a0[0].x+a0[1].x)/2,y:(a0[0].y+a0[1].y)/2};
+      o.x=e.clientX;o.y=e.clientY;const a=[...P.values()],d=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y),c={x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2};
+      if(pd>0)zoomAt(c.x,c.y,d/pd);pan(c.x-c0.x,c.y-c0.y);pd=d;moved=99;
+    }else if(P.size===1&&v.w<B.w-.5){
+      const dx=e.clientX-o.x,dy=e.clientY-o.y;moved+=Math.abs(dx)+Math.abs(dy);o.x=e.clientX;o.y=e.clientY;if(moved>6)pan(dx,dy);
+    }else{o.x=e.clientX;o.y=e.clientY}
+  });
+  const up=e=>{P.delete(e.pointerId);if(P.size<2)pd=0};
+  svg.addEventListener('pointerup',up);svg.addEventListener('pointercancel',up);svg.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')up(e)});
+  svg.addEventListener('click',e=>{if(moved>6){e.stopPropagation();e.preventDefault();moved=0}},true);
+  const bar=document.createElement('div');bar.className='mz';
+  bar.innerHTML='<button aria-label="Přiblížit">+</button><button aria-label="Oddálit">−</button><button aria-label="Celá mapa">⌂</button>';
+  const r=()=>{const q=svg.getBoundingClientRect();return[q.left+q.width/2,q.top+q.height/2]};
+  const b=bar.children;b[0].onclick=()=>{const[x,y]=r();zoomAt(x,y,1.5)};b[1].onclick=()=>{const[x,y]=r();zoomAt(x,y,1/1.5)};b[2].onclick=()=>{Object.assign(v,B);apply()};
+  wrap.appendChild(bar);
 }
 /* ====================== SÍŤ (vzdálený multiplayer) ====================== */
 const NETP='bojhrad-';
