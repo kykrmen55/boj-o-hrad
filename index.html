@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Boj o Pražský hrad</title><meta name="claude:search" content="Strategická hra o české prezidentské kampani. Hráč sbírá podpisy, vede kampaň v 14 krajích, hraje 1. a 2. kolo a sleduje volební noc ve vysílání TN67. Tmavý vzhled v národních barvách, mapa krajů, minihry. Podobné tahové volební strategie.">
+<title>Boj o Pražský hrad</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -298,6 +298,11 @@ html,body{overflow:hidden;height:100%}
 #game.t4 .tiles{grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:4px}
 #game.t4 .tile{padding:2px 5px;grid-template-columns:20px 1fr}#game.t4 .tile b{font-size:11px}#game.t4 .tone{display:none}#game.t4 .grp:first-of-type{display:none}
 #game.t1 .afoot~.log,#game.t2 .afoot~.log{display:none}
+
+.rpop:not(.pin) .rpx{display:none}.rpop:not(.pin){pointer-events:none}
+.tools>div{min-width:0}.tools select{width:100%;min-width:0;text-overflow:ellipsis}
+.tone button{min-width:0;padding:8px 2px;font-size:clamp(10px,.85vw,12px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:1180px){.tools{grid-template-columns:1fr}}
 
 </style>
 </head>
@@ -782,6 +787,14 @@ function bindLabel(root){
     e.addEventListener('mouseenter',on);e.addEventListener('mouseleave',off);e.addEventListener('touchstart',on,{passive:true});e.addEventListener('touchend',()=>setTimeout(off,900),{passive:true});
   });
 }
+function bindHover(){
+  const box=$('rinfo');
+  const show=r=>{if(!S||!S.cur)return;const c=ME();if(!c)return;box.classList.remove('hid');box.classList.toggle('pin',!!(S.pop&&S.sel===r));box.innerHTML=regionPanel(c,r,window.__res,window.__sig)};
+  $('game').querySelectorAll('.reg').forEach(e=>{
+    e.addEventListener('mouseenter',()=>{if(!S.pop)show(e.dataset.r)});
+    e.addEventListener('mouseleave',()=>{if(!S.pop)box.classList.add('hid')});
+  });
+}
 function bindTip(root,round){
   bindLabel(root);
   root.querySelectorAll('.reg').forEach(e=>{
@@ -805,7 +818,7 @@ function renderGame(){
   const sig=S.phase==='sig';
   $('game').innerHTML=`<div class="hud pn" id="hud"></div><div class="grid"><div class="card"><div class="mut sm" id="mapnote"></div><div class="mapwrap">${mapSVG('g_')}</div><div class="legend" id="legend"></div><div class="rpop hid" id="rinfo"></div></div><div class="rcol"><div class="card" id="actp"></div><div class="hid" id="side"></div></div></div><div class="ticker"><b>${ctLogo(16)} ZPRÁVY</b><div class="tk"><span>${S.ticker.map(esc).join(' &nbsp;•&nbsp; ')}</span></div></div>`;
   $('game').querySelectorAll('.reg').forEach(e=>{e.onclick=()=>{S.sel=e.dataset.r;S.pop=1;snd('click');paintGame()}});
-  bindTip($('game'),!sig);
+  bindLabel($('game'));bindHover();
   paintGame();
 }
 function ME(){if(NET.role==='client')return S&&CBY(NET.me);return S&&S.cands.find(c=>c.human&&!c.peer)}
@@ -828,7 +841,7 @@ function paintGame(){
     $('legend').innerHTML=natRank(res).map(id=>`<span>${av(CBY(id),14)}${esc(CBY(id).name)}</span>`).join('');
   }
   document.querySelectorAll('#game .reg').forEach(e=>e.classList.toggle('sel',e.dataset.r===S.sel));
-  $('rinfo').classList.toggle('hid',!(S.sel&&S.pop));if(S.sel&&S.pop)$('rinfo').innerHTML=regionPanel(c,S.sel,res,sig);
+  window.__res=res;window.__sig=sig;$('rinfo').classList.toggle('hid',!(S.sel&&S.pop));$('rinfo').classList.toggle('pin',!!S.pop);if(S.sel&&S.pop)$('rinfo').innerHTML=regionPanel(c,S.sel,res,sig);
   const grp=sig?GROUPS_SIG:GROUPS;
   const tile=id=>{const A=ACT[id],e=!mine||canDo(c,id,{r:S.sel});return `<button class="tile ${e?'off':''}" title="${esc(A.d)}" onclick="act('${id}')"><span class="ti">${ic(A.ico,24)}</span><b>${A.n}</b><span class="meta">${A.reg?'kraj':A.ap+' AB'}${A.cost?' · '+mil(A.cost):''}</span></button>`};
   const rap=S.sel?`<span class="pill" title="Body v kraji">${RM[S.sel].ab} <span class="ap">${[0,1,2].map(i=>`<i class="${i<c.apr[S.sel]?'':'u'}"></i>`).join('')}</span></span>`:'<span class="mut sm">Vyber kraj na mapě</span>';
