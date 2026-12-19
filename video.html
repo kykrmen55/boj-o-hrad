@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Volební noc – Petr Vaněk</title>
+<style>
+html,body{margin:0;height:100%;background:#02060f;color:#fff;font-family:'Segoe UI',Arial,sans-serif}
+#st{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;padding:10px;box-sizing:border-box}
+canvas{width:min(100%,calc((100vh - 120px)*16/9));aspect-ratio:16/9;background:#000;box-shadow:0 0 60px #0a3a9a66}
+#ui{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;align-items:center;min-height:56px}
+button,a.b{background:#d4121f;color:#fff;border:0;padding:12px 22px;font:700 16px 'Segoe UI',Arial,sans-serif;letter-spacing:.05em;cursor:pointer;text-decoration:none;text-transform:uppercase}
+button.s{background:#1b3f86}
+#msg{font-size:13px;color:#9fb4d8;text-align:center;max-width:760px}
+#cov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#02060fcc;flex-direction:column;gap:14px;text-align:center;padding:20px}
+#cov h1{font:900 clamp(30px,6vw,72px)/1 Impact,'Arial Black',sans-serif;margin:0;letter-spacing:.04em}
+#wrap{position:relative;width:min(100%,calc((100vh - 120px)*16/9))}
+#wrap canvas{width:100%}
+</style></head><body>
+<div id="st">
+<div id="wrap"><canvas id="cv" width="1280" height="720"></canvas>
+<div id="cov"><h1>VOLEBNÍ NOC</h1><div style="font-size:18px;color:#c8d6ff">Fiktivní příběh · cca 2 minuty · se zvukem</div>
+<div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center"><button onclick="go(false)">Přehrát</button><button class="s" onclick="go(true)">Přehrát a nahrát do souboru</button></div></div></div>
+<div id="ui"></div><div id="msg">Nahrávání běží v reálném čase. Nech během něj kartu otevřenou a v popředí, jinak se video zasekne.</div>
+</div>
+<script>
+const cv=document.getElementById('cv'),g=cv.getContext('2d'),W=1280,H=720;
+const FONT="Impact,'Arial Black','Haettenschweiler',sans-serif",SANS="'Segoe UI',Arial,sans-serif";
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),lerp=(a,b,t)=>a+(b-a)*t;
+const ez=t=>t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2,eo=t=>1-Math.pow(1-clamp(t,0,1),3);
+const bk=t=>{t=clamp(t,0,1);const c=1.9;return 1+(c+1)*Math.pow(t-1,3)+c*Math.pow(t-1,2)};
+const fmt=n=>Math.round(n).toLocaleString('cs-CZ').replace(/\u00a0/g,' ');
+const pc=x=>(x*100).toFixed(2).replace('.',',')+' %';
+function rng(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function interp(k,t){if(t<=k[0][0])return k[0][1];for(let i=1;i<k.length;i++)if(t<=k[i][0]){const a=k[i-1],b=k[i];return lerp(a[1],b[1],ez((t-a[0])/(b[0]-a[0])))}return k[k.length-1][1]}
+/* ---------- data ---------- */
+const C=[{n:'Lenka Prchalová',s:'LP',c:'#e63946',f:1720000,o:.30,e:1.5},{n:'Petr Vaněk',s:'PV',c:'#3a8bff',f:861417,o:-.5,e:3},{n:'Ondřej Kolář',s:'OK',c:'#f5a623',f:861395,o:.5,e:3},{n:'Irena Valentová',s:'IV',c:'#a06bf0',f:520000,o:-.15,e:1.5},{n:'Radim Šafránek',s:'RŠ',c:'#35c48b',f:340000,o:-.2,e:1.5},{n:'Hana Bendová',s:'HB',c:'#e87bc0',f:190000,o:.1,e:1.5},{n:'Zdeněk Pospíšil',s:'ZP',c:'#c9d13a',f:150000,o:-.1,e:1.5},{n:'Tomáš Kratochvíl',s:'TK',c:'#2ec4d6',f:100000,o:.2,e:1.5},{n:'Eliška Hanáková',s:'EH',c:'#b88a5a',f:40000,o:-.1,e:1.5},{n:'Jiří Hrubý',s:'JH',c:'#8d99ae',f:29518,o:.1,e:1.5}];
+const V1=4812330;
+const P1=[[8,0],[14,.25],[20,.55],[26,.8],[29,.93],[31.5,.985],[33.6,1]];
+const P2=[[57,0],[63,.3],[68,.55],[73,.75],[76,.88],[78.5,.94],[81,.965],[83,.975],[84.5,.99],[86.5,1]];
+const SH=[[0,.38],[.1,.40],[.3,.42],[.55,.44],[.75,.455],[.88,.47],[.94,.485],[.975,.498],[.99,.5035],[1,.505]];
+const V2=5120000,vsh=p=>interp(SH,p);
+function r1(t){const p=clamp(interp(P1,t),0,1);return {p,v:C.map(c=>c.f*p*(1+c.o*Math.pow(1-p,c.e)))}}
+function r2(t){const p=clamp(interp(P2,t),0,1),s=vsh(p);return {p,V:s*p*V2,P:(1-s)*p*V2,s}}
+let T_OVER=0;for(let t=57;t<87;t+=.005){if(vsh(clamp(interp(P2,t),0,1))>.5){T_OVER=t;break}}
+function beats(a,b,b0,b1){const o=[];let t=a;while(t<b){o.push(t);t+=60/lerp(b0,b1,(t-a)/(b-a))}return o}
+const HB=beats(56,86.4,64,150),HB1=beats(26,36,70,112);
+/* ---------- audio ---------- */
+let AC,MD,TB,MG;
+const mf=m=>440*Math.pow(2,(m-69)/12);
+function env(g2,t,a,d,v){g2.gain.setValueAtTime(0,t);g2.gain.linearRampToValueAtTime(v,t+a);g2.gain.exponentialRampToValueAtTime(.0001,t+d)}
+function osc(bus,type,f,t,d,v,f2,a=.01){const o=AC.createOscillator(),gn=AC.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+d);env(gn,t,a,d,v);o.connect(gn).connect(bus);o.start(t);o.stop(t+d+.05)}
+function pad(bus,fr,t0,t1,v,type='sawtooth',lp=900){const gn=AC.createGain(),fl=AC.createBiquadFilter();fl.type='lowpass';fl.frequency.value=lp;gn.gain.setValueAtTime(0,t0);gn.gain.linearRampToValueAtTime(v,t0+Math.min(2,(t1-t0)*.4));gn.gain.setValueAtTime(v,Math.max(t0,t1-1.5));gn.gain.linearRampToValueAtTime(0,t1);fl.connect(gn).connect(bus);fr.forEach(f=>[-6,6].forEach(dt=>{const o=AC.createOscillator();o.type=type;o.frequency.value=f;o.detune.value=dt;o.connect(fl);o.start(t0);o.stop(t1+.1)}))}
+function noise(bus,t0,d,v,ft,f0,f1,shape='up'){const n=AC.sampleRate*d|0,b=AC.createBuffer(1,n,AC.sampleRate),a=b.getChannelData(0);for(let i=0;i<n;i++)a[i]=Math.random()*2-1;const s=AC.createBufferSource();s.buffer=b;const fl=AC.createBiquadFilter();fl.type=ft;fl.frequency.setValueAtTime(f0,t0);fl.frequency.exponentialRampToValueAtTime(f1,t0+d);const gn=AC.createGain();if(shape==='up'){gn.gain.setValueAtTime(.0001,t0);gn.gain.exponentialRampToValueAtTime(v,t0+d*.97);gn.gain.linearRampToValueAtTime(0,t0+d)}else{gn.gain.setValueAtTime(v,t0);gn.gain.exponentialRampToValueAtTime(.0001,t0+d)}s.connect(fl).connect(gn).connect(bus);s.start(t0)}
+function swell(bus,t0,t1,v,f,q=.7){const n=AC.sampleRate*4|0,b=AC.createBuffer(1,n,AC.sampleRate),a=b.getChannelData(0);for(let i=0;i<n;i++)a[i]=Math.random()*2-1;const s=AC.createBufferSource();s.buffer=b;s.loop=true;const fl=AC.createBiquadFilter();fl.type='bandpass';fl.frequency.value=f;fl.Q.value=q;const gn=AC.createGain();gn.gain.setValueAtTime(0,t0);gn.gain.linearRampToValueAtTime(v,t0+3);gn.gain.setValueAtTime(v,t1-3);gn.gain.linearRampToValueAtTime(0,t1);s.connect(fl).connect(gn).connect(bus);s.start(t0);s.stop(t1)}
+const thump=(bus,t,v)=>{osc(bus,'sine',130,t,.22,v,38);osc(bus,'sine',55,t,.3,v*.6)};
+const chord=(bus,ms,t0,t1,v,type='sawtooth',lp=1800)=>pad(bus,ms.map(mf),t0,t1,v,type,lp);
+function build(t0){
+  const out=AC.createGain();out.gain.value=.9;out.connect(MG);
+  const tb=TB=AC.createGain();tb.connect(out);
+  const A=(t)=>t0+t;
+  // 0-7 intro
+  pad(out,[55,82.4],A(0),A(8),.09,'sawtooth',300);
+  osc(out,'sine',880,A(5),2,.03,1760,1);
+  // R1 counting
+  pad(tb,[110,130.8,164.8],A(7),A(35),.04,'sawtooth',700);
+  for(let t=8;t<33.5;t+=.5)osc(tb,'sine',t%2?740:880,A(t),.08,.018);
+  HB1.forEach(t=>{thump(tb,A(t),.5);thump(tb,A(t+.22),.28)});
+  noise(tb,A(30),3.6,.12,'highpass',200,5000);
+  tb.gain.setValueAtTime(1,A(33.4));tb.gain.linearRampToValueAtTime(0,A(33.7));
+  // result
+  thump(out,A(34.3),1);osc(out,'sine',48,A(34.3),3.5,.35);
+  beats(35,38,60,60).forEach(t=>thump(out,A(t),.35));
+  pad(out,[65.4,98,123.5],A(35),A(40),.05,'sawtooth',500);
+  osc(out,'sawtooth',220,A(37.6),1.2,.12,60);
+  // recount
+  const sc=[57,60,64,67,69,72,76];for(let t=39,i=0;t<45;t+=.25,i++)osc(out,'triangle',mf(sc[(i*3+(i>>2))%7]+12),A(t),.18,.03+.01*((t-39)/6));
+  pad(out,[98,146.8,196],A(39),A(45.2),.05,'sawtooth',600);
+  noise(out,A(42),3,.16,'bandpass',500,6000);
+  // reveal 45
+  chord(out,[60,64,67,71,76],A(45),A(50),.08,'triangle',2400);
+  [84,88,91,96].forEach((m,i)=>osc(out,'sine',mf(m),A(45+i*.12),2.2,.05));
+  chord(out,[57,60,64],A(48),A(52),.05,'sawtooth',900);
+  // R2 intro
+  pad(out,[73.4,110,146.8],A(51),A(57.5),.07,'sawtooth',500);
+  osc(out,'sawtooth',147,A(55.5),1.8,.1,300,1.5);
+  // R2 count
+  pad(tb,[73.4,110,174.6,220],A(56),A(86.8),.05,'sawtooth',800);
+  HB.forEach(t=>{thump(tb,A(t),.6);thump(tb,A(t+.2),.35)});
+  for(let t=58;t<83.4;t+=.5/(1+(t-58)/18))osc(tb,'sine',1200+(t-58)*18,A(t),.05,.014);
+  noise(tb,A(77.5),T_OVER-77.5-.05,.2,'highpass',300,7000);
+  const ov=T_OVER-.05;tb.gain.setValueAtTime(1,A(ov-.01));tb.gain.linearRampToValueAtTime(0,A(ov+.15));
+  // overtake: silence, then hit
+  thump(out,A(T_OVER+.05),1);osc(out,'sine',44,A(T_OVER+.05),2.2,.4);noise(out,A(T_OVER+.05),1.8,.3,'bandpass',3000,800,'down');
+  chord(out,[48,55,60,64],A(T_OVER+.1),A(T_OVER+3.2),.06,'triangle',900);
+  osc(out,'sine',mf(83),A(T_OVER+.6),2.5,.03);
+  // final result fanfare 86.5
+  const F=86.5;
+  chord(out,[48,60,64,67,72],A(F),A(F+4),.11,'sawtooth',2600);
+  chord(out,[72,76,79,84],A(F),A(F+4),.06,'square',3000);
+  noise(out,A(F),2.4,.35,'highpass',1500,400,'down');thump(out,A(F),1);
+  // celebration
+  const prog=[[60,64,67],[55,59,62],[57,60,64],[53,57,60],[60,64,67],[55,59,62],[53,57,60],[60,64,67,72]];
+  prog.forEach((c,i)=>{const t=F+4+i*4.2;chord(out,c.map(m=>m-12),A(t),A(t+4.4),.07,'triangle',1400);chord(out,c,A(t),A(t+4.4),.05,'sine',3000);
+    for(let k=0;k<16;k++){const m=c[k%c.length]+12*(1+((k>>2)&1));osc(out,'sine',mf(m),A(t+k*.26),.5,.035)}
+    for(let k=0;k<4;k++)thump(out,A(t+k*1.05),.55);});
+  chord(out,[60,67,72,76,79],A(F+4+8*4.2),A(F+4+8*4.2+4),.12,'sawtooth',2200);
+  swell(out,A(F),A(F+34),.09,1200,.5);
+  swell(out,A(F+2),A(F+34),.04,3200,.8);
+  for(let t=F+3;t<F+30;t+=.52)if(Math.random()<.5)noise(out,A(t+Math.random()*.2),.08,.05,'bandpass',2500,2500,'down');
+  [90,93,96,100].forEach((m,i)=>osc(out,'sine',mf(m),A(F+34+i*.15),2,.04));
+  out.gain.setValueAtTime(.9,A(F+33));out.gain.linearRampToValueAtTime(0,A(F+38));
+}
+/* ---------- kreslení ---------- */
+function bgGrad(c1,c2){const q=g.createLinearGradient(0,0,0,H);q.addColorStop(0,c1);q.addColorStop(1,c2);g.fillStyle=q;g.fillRect(0,0,W,H)}
+function txt(s,x,y,sz,col='#fff',al='left',f=FONT,ls=0){g.font=`${sz}px ${f}`;g.fillStyle=col;g.textAlign=al;g.textBaseline='alphabetic';if('letterSpacing' in g)g.letterSpacing=ls+'px';g.fillText(s,x,y);if('letterSpacing' in g)g.letterSpacing='0px'}
+function rect(x,y,w,h,c){g.fillStyle=c;g.fillRect(x,y,w,h)}
+function cw(x,y,r,col,s){g.fillStyle=col;g.beginPath();g.arc(x,y,r,0,7);g.fill();txt(s,x,y+r*.34,r*.9,'#fff','center',FONT)}
+function parts(t,seed,n,col){const R=rng(seed);for(let i=0;i<n;i++){const x=R()*W,y=R()*H,s=.2+R()*.6;g.globalAlpha=.1+.15*Math.sin(t*s+i);g.fillStyle=col;g.fillRect((x+t*10*s)%W,(y-t*14*s+H*10)%H,2,2)}g.globalAlpha=1}
+function header(t,title){
+  rect(0,0,W,64,'#071a46');rect(0,64,W,4,'#e63946');
+  rect(28,16,88,32,'#d4121f');txt('ŽIVĚ',72,41,24,'#fff','center',FONT,2);
+  if(Math.floor(t*2)%2)cw(140,32,6,'#ff4b4b','');
+  txt(title,160,43,28,'#fff','left',FONT,2);
+  const m=Math.max(0,Math.round((t-6)*4.2))+20*60+5;const hh=Math.floor(m/60)%24,mm=m%60;
+  txt(`${hh}:${String(mm).padStart(2,'0')}`,W-30,45,34,'#c8d6ff','right',FONT,2);
+}
+function caption(t,list){
+  for(const [a,b,s,sub] of list){if(t>=a&&t<b){const k=Math.min(eo((t-a)/.5),eo((b-t)/.5));g.globalAlpha=k;rect(0,H-104+(1-k)*30,W,104,'#050f2acc');rect(0,H-104+(1-k)*30,10,104,'#e63946');txt(s,40,H-56+(1-k)*30,34,'#fff','left',FONT,1);if(sub)txt(sub,40,H-24+(1-k)*30,20,'#9fb4d8','left',SANS);g.globalAlpha=1}}
+}
+let POS=C.map((_,i)=>i),LT=-1;
+function barsR1(t,x0=48,y0=84){
+  const {p,v}=r1(t);const tot=v.reduce((a,b)=>a+b,0)||1;
+  const order=v.map((x,i)=>i).sort((a,b)=>v[b]-v[a]||a-b);
+  if(Math.abs(t-LT)>.5||LT<0)C.forEach((_,i)=>POS[i]=order.indexOf(i));
+  const dt=clamp(t-LT,0,.1);LT=t;
+  C.forEach((c,i)=>{const tg=order.indexOf(i);POS[i]+=(tg-POS[i])*Math.min(1,dt*9)});
+  const mx=Math.max(...v.map(x=>x/tot))||.3;
+  C.forEach((c,i)=>{
+    const y=y0+POS[i]*52,share=v[i]/tot;
+    rect(x0,y,790,46,'#0a2a66cc');rect(x0,y,5,46,c.c);
+    txt(String(Math.round(POS[i])+1),x0+28,y+34,28,'#fff','center',FONT);
+    cw(x0+68,y+23,16,c.c,c.s);
+    txt(c.n,x0+94,y+31,24,i===1?'#fff':'#e8eeff','left',FONT,1);
+    rect(x0+330,y+14,230,18,'#ffffff12');g.fillStyle=c.c;g.fillRect(x0+330,y+14,230*clamp(share/.5,0,1),18);
+    txt(fmt(v[i]),x0+690,y+33,24,'#fff','right',FONT,1);
+    txt(pc(share),x0+780,y+33,22,'#9fd0ff','right',FONT,1);
+    if(i===1){g.strokeStyle='#ffffff99';g.lineWidth=2;g.strokeRect(x0+1,y+1,788,44)}
+  });
+  return {p,v,order,tot};
+}
+function sideR1(t,d,note){
+  const x=880;rect(x,96,352,556,'#08205acc');
+  txt('SEČTENO',x+176,142,26,'#c8d6ff','center',FONT,3);
+  txt((d.p>=.9995?'100':(d.p*100).toFixed(1).replace('.',','))+' %',x+176,212,76,'#fff','center',FONT);
+  rect(x+24,232,304,12,'#ffffff22');rect(x+24,232,304*d.p,12,'#e63946');
+  txt('PLATNÉ HLASY',x+176,290,20,'#c8d6ff','center',FONT,3);txt(fmt(d.tot),x+176,332,40,'#fff','center',FONT);
+  txt('ÚČAST',x+176,386,20,'#c8d6ff','center',FONT,3);txt((62+d.p*5.4).toFixed(1).replace('.',',')+' %',x+176,428,40,'#fff','center',FONT);
+  const gap=Math.abs(d.v[1]-d.v[2]);
+  const hot=d.p>.9,pul=hot?.5+.5*Math.sin(t*7):0;
+  g.fillStyle=hot?`rgba(${120+110*pul|0},16,32,1)`:'#0a2a66';g.fillRect(x+16,440,320,168);
+  txt('ROZDÍL MEZI',x+176,472,18,'#ffd6d6','center',FONT,2);txt('2. A 3. MÍSTEM',x+176,494,18,'#ffd6d6','center',FONT,2);
+  txt(d.p<.2?'–':fmt(gap),x+176,556,hot?66:56,'#fff','center',FONT);
+  txt('hlasů',x+176,588,22,'#ffd6d6','center',SANS);
+}
+function scene1(t){
+  bgGrad('#0a2a66','#04102c');parts(t,3,120,'#6aa0ff');
+  header(t,'VOLEBNÍ NOC · 1. KOLO PREZIDENTSKÝCH VOLEB');
+  const d=barsR1(t);sideR1(t,d);
+  caption(t,[[8.5,13,'Sčítání právě začíná','Průběžné pořadí není definitivní.'],[15,20,'Vede Lenka Prchalová','Deset kandidátů a jen dvě místa ve druhém kole.'],[21,26.5,'Petr Vaněk je jen třetí','Zbývají velká města.'],[27,31,'Boj o druhé místo je neuvěřitelně těsný','Rozdíl se počítá na stovky hlasů.'],[31.2,33.5,'Zbývají poslední okrsky','Každý hlas se počítá.']]);
+  if(t>26){const k=clamp((t-26)/8,0,1)*(t<34?1:0);const q=g.createRadialGradient(W/2,H/2,H*.3,W/2,H/2,H*.9);q.addColorStop(0,'#0000');q.addColorStop(1,`rgba(0,0,0,${.55*k*(.6+.4*Math.sin(t*6))})`);g.fillStyle=q;g.fillRect(0,0,W,H)}
+  if(t>=33.6&&t<34.3){g.fillStyle='#000';g.fillRect(0,0,W,H)}
+}
+function intro(t){
+  bgGrad('#000','#04102c');parts(t,9,160,'#8ab4ff');
+  const k=eo(t/2);
+  g.save();g.translate(W/2,H/2);g.globalAlpha=k;
+  g.fillStyle='#d4121f';g.fillRect(-340,-140,680,6);
+  txt('VOLEBNÍ NOC',0,0,128,'#fff','center',FONT,6);
+  g.fillStyle='#fff';g.fillRect(-340,24,680,6);
+  g.restore();
+  const s='10 KANDIDÁTŮ · 1. KOLO';g.globalAlpha=eo((t-2)/1.2);txt(s.slice(0,Math.floor(clamp((t-2)/2,0,1)*s.length)),W/2,H/2+90,36,'#c8d6ff','center',SANS,6);g.globalAlpha=1;
+  g.globalAlpha=eo((t-4.5)/1)*(1-clamp(t-6.4,0,1));txt('Volební místnosti se právě zavřely.',W/2,H/2+150,26,'#9fb4d8','center',SANS);g.globalAlpha=1;
+  g.fillStyle=`rgba(0,0,0,${1-eo(t/1.2)})`;g.fillRect(0,0,W,H);
+  if(t>6.5){g.fillStyle=`rgba(0,0,0,${eo(t-6.5)*.9})`;g.fillRect(0,0,W,H)}
+}
+function result1(t){
+  bgGrad('#0a2a66','#04102c');header(t,'1. KOLO · VÝSLEDEK');
+  const f=r1(60),order=[0,1,2,3,4];
+  C.forEach((c,i)=>{const y=84+i*52;rect(48,y,790,46,'#0a2a66cc');rect(48,y,5,46,c.c);txt(String(i+1),76,y+34,28,'#fff','center',FONT);cw(116,y+23,16,c.c,c.s);txt(c.n,142,y+31,24,'#fff','left',FONT,1);const sh=c.f/V1;rect(378,y+14,230,18,'#ffffff12');g.fillStyle=c.c;g.fillRect(378,y+14,230*sh/.5,18);txt(fmt(c.f),738,y+33,24,'#fff','right',FONT,1);txt(pc(sh),828,y+33,22,'#9fd0ff','right',FONT,1)});
+  const k=eo((t-34.5)/.6);const pul=.5+.5*Math.sin(t*9);
+  g.globalAlpha=k;rect(880,96,352,556,`rgb(${110+90*pul|0},14,30)`);
+  txt('O 2. MÍSTO',1056,170,34,'#fff','center',FONT,2);txt('ROZHODLO',1056,208,34,'#fff','center',FONT,2);
+  txt('22',1056,400,230,'#fff','center',FONT);txt('HLASŮ',1056,460,56,'#fff','center',FONT,4);
+  txt('Petr Vaněk 861 417',1056,540,24,'#ffdede','center',SANS);txt('Ondřej Kolář 861 395',1056,574,24,'#ffdede','center',SANS);g.globalAlpha=1;
+  rect(0,H-92,W,92,'#050f2acc');rect(0,H-92,10,92,'#e63946');
+  const tx=t<37.5?['Neuvěřitelně těsné: o postupu rozhodlo 22 hlasů','Pokud se výsledek nezmění, Petr Vaněk postupuje do druhého kola.']:['Kolářův štáb podal návrh na přezkum výsledků','Volební komise vyhlašuje mimořádnou kontrolu.'];
+  txt(tx[0],40,H-48,32,'#fff','left',FONT,1);txt(tx[1],40,H-18,19,'#9fb4d8','left',SANS);
+}
+const REG=['PHA','STC','JHC','PLK','KVK','ULK','LBK','HKK','PAK','VYS','JHM','OLK','ZLK','MSK'];
+function recount(t){
+  bgGrad('#071a46','#02060f');parts(t,5,100,'#7ab0ff');header(t,'PŘEZKUM VÝSLEDKŮ');
+  const k=eo((t-38.8)/.5);g.globalAlpha=k;
+  txt('PŘEPOČÍTÁVÁNÍ HLASŮ',W/2,150,64,'#fff','center',FONT,4);
+  txt('Okrsek po okrsku. Nikdo nesmí odejít.',W/2,188,22,'#9fb4d8','center',SANS);
+  const p=clamp((t-39.5)/5,0,1);
+  REG.forEach((r,i)=>{const col=i%7,row=(i/7)|0,x=190+col*140,y=240+row*130;const done=p*14>i+1,act=p*14>i&&!done;
+    rect(x,y,120,100,done?'#0f5a3a':act?'#7a5a10':'#0a2a66');g.strokeStyle=done?'#35c48b':act?'#ffd23f':'#ffffff44';g.lineWidth=3;g.strokeRect(x,y,120,100);
+    txt(r,x+60,y+52,38,'#fff','center',FONT,2);txt(done?'ověřeno':act?'počítá se':'čeká',x+60,y+84,17,done?'#9ff0c8':act?'#ffe38a':'#8aa0c8','center',SANS)});
+  rect(190,520,820,16,'#ffffff22');rect(190,520,820*p,16,'#35c48b');
+  txt(`Ověřeno krajů: ${Math.min(14,Math.floor(p*14))} / 14`,W/2,570,28,'#fff','center',FONT,2);g.globalAlpha=1;
+  if(t>=44.2&&t<45){g.fillStyle=`rgba(0,0,0,${.7*(1-Math.abs(t-44.6)/.4)})`;g.fillRect(0,0,W,H)}
+  caption(t,[[40,44,'Komise projíždí protokoly z každého okrsku','Čeká se na potvrzení.']]);
+}
+function reveal(t){
+  const a=eo((t-45)/1);bgGrad('#0a2a66','#04102c');header(t,'PŘEZKUM · VÝSLEDEK');
+  const x=lerp(861417,862705,eo((t-45.8)/1.6));
+  g.globalAlpha=a;txt('PŘEZKUM DOKÁZAL JEDNO:',W/2,170,40,'#c8d6ff','center',FONT,3);
+  cw(W/2-300,300,60,C[1].c,'PV');txt('Petr Vaněk',W/2-220,290,48,'#fff','left',FONT,1);txt(fmt(x),W/2-220,350,66,'#8fd0ff','left',FONT);
+  cw(W/2-300,440,44,C[2].c,'OK');txt('Ondřej Kolář',W/2-220,430,40,'#fff','left',FONT,1);txt('861 395',W/2-220,480,52,'#ffd9a0','left',FONT);
+  g.globalAlpha=eo((t-47)/.6);rect(240,520,800,90,'#1f7a4a');txt('Nalezeno 1 288 dalších hlasů · rozdíl 1 310',W/2,578,40,'#fff','center',FONT,1);g.globalAlpha=1;
+  caption(t,[[47.6,51,'Vaněk postupuje do druhého kola','Závěr komise: výsledek potvrzen.']]);
+}
+function title2(t){
+  bgGrad('#12041a','#02060f');parts(t,7,120,'#ff9aa0');header(t,'2. KOLO PREZIDENTSKÝCH VOLEB');
+  const k=eo((t-51.5)/.7);g.globalAlpha=k;
+  txt('DRUHÉ KOLO',W/2,200,110,'#fff','center',FONT,6);
+  cw(W/2-270,380,70,C[0].c,'LP');cw(W/2+270,380,70,C[1].c,'PV');
+  txt('Lenka Prchalová',W/2-270,500,34,'#fff','center',FONT,1);txt('Petr Vaněk',W/2+270,500,34,'#fff','center',FONT,1);
+  txt('VS',W/2,402,70,'#ffd23f','center',FONT);
+  g.globalAlpha=eo((t-53)/.6);txt('Poslední průzkumy: Prchalová 58 % · Vaněk 42 %',W/2,590,28,'#c8d6ff','center',SANS);
+  g.globalAlpha=eo((t-54.6)/.6);txt('Nikdo nečeká zvrat.',W/2,640,34,'#ff8a93','center',FONT,2);g.globalAlpha=1;
+}
+function scene2(t){
+  const d=r2(t),V=d.V,P=d.P,tot=V+P||1,sv=V/tot,sp=P/tot;
+  bgGrad('#12041a','#04102c');
+  let beat=0;for(const b of HB){const dt=t-b;if(dt>=0&&dt<.5){beat=Math.max(beat,Math.exp(-dt*7))}}
+  const near=clamp((t-70)/16,0,1);
+  g.save();if(t>78&&t<T_OVER+.5){g.translate((Math.random()-.5)*4*near,(Math.random()-.5)*4*near)}
+  header(t,'2. KOLO · PRŮBĚŽNÉ VÝSLEDKY');
+  const bx=60,bw=1160,by=170,bh=120;
+  [[P,sp,C[0],0],[V,sv,C[1],1]].forEach(([v,s,c,i])=>{
+    const y=by+i*200;rect(bx,y,bw,bh,'#0a2a66cc');rect(bx,y,8,bh,c.c);cw(bx+80,y+60,44,c.c,c.s);
+    txt(c.n,bx+150,y+52,44,'#fff','left',FONT,2);txt(fmt(v),bx+150,y+98,34,'#c8d6ff','left',FONT,1);
+    txt(pc(s),bx+bw-30,y+84,76,'#fff','right',FONT);
+    g.fillStyle=c.c;g.fillRect(bx+8,y+bh-10,(bw-8)*clamp(s/.6,0,1),10);
+  });
+  const mid=bx+8+(bw-8)*(.5/.6);g.fillStyle='#fff';g.fillRect(mid-1,by+bh,2,80);txt('50 %',mid,by+bh+78,18,'#fff','center',SANS);
+  const lead=V-P;
+  txt(lead>=0?'VANĚK VEDE O':'PRCHALOVÁ VEDE O',W/2,by+bh+56,26,lead>=0?'#8fd0ff':'#ff9aa0','center',FONT,3);
+  txt(fmt(Math.abs(lead))+' hlasů',W/2,by+bh+94,40,'#fff','center',FONT,1);
+  rect(60,592,1160,14,'#ffffff22');rect(60,592,1160*d.p,14,'#e63946');
+  txt(`SEČTENO ${(d.p>=.9995?'100':(d.p*100).toFixed(1).replace('.',','))} % OKRSKŮ`,60,584,22,'#c8d6ff','left',FONT,2);
+  g.restore();
+  const q=g.createRadialGradient(W/2,H/2,H*.25,W/2,H/2,H*.85);q.addColorStop(0,'#0000');q.addColorStop(1,`rgba(160,0,20,${(.15+.55*near)*(.3+.7*beat)})`);g.fillStyle=q;g.fillRect(0,0,W,H);
+  caption(t,[[58,63,'Prchalová vede od prvních okrsků','Vaněk zatím nedosáhl ani na 42 %.'],[64,70,'Komentátoři: „Je to rozhodnuto.“','Nikdo nečeká, že se to otočí.'],[70.5,75,'Dorazila první velká města','Vaněk se zlepšuje, ale ztráta je stále velká.'],[75.5,80,'Zbývají poslední okrsky','Rozdíl se rychle zmenšuje.'],[80.5,83.5,'Rozdíl je menší než 50 000 hlasů','Dívá se celá země.']]);
+  if(t>T_OVER&&t<T_OVER+.12){g.fillStyle=`rgba(255,255,255,${1-(t-T_OVER)/.12})`;g.fillRect(0,0,W,H)}
+  if(t>=T_OVER-.12&&t<T_OVER){g.fillStyle='#000';g.fillRect(0,0,W,H)}
+  if(t>=T_OVER+.1&&t<T_OVER+3){const k=Math.min(eo((t-T_OVER-.1)/.4),eo((T_OVER+3-t)/.4));g.globalAlpha=k;rect(0,300,W,120,'#1560e0ee');txt('VANĚK PŘEDBÍHÁ PRCHALOVOU',W/2,385,76,'#fff','center',FONT,3);g.globalAlpha=1}
+  if(t>85.2&&t<86.5){const k=(t-85.2)/1.3;g.fillStyle=`rgba(0,0,0,${k*.6})`;g.fillRect(0,0,W,H)}
+}
+function logo(cx,cy,s,t){
+  g.save();g.translate(cx,cy);g.scale(s,s);
+  const gl=g.createRadialGradient(0,0,40,0,0,260);gl.addColorStop(0,'#ffe9a066');gl.addColorStop(1,'#0000');g.fillStyle=gl;g.fillRect(-300,-300,600,600);
+  g.fillStyle='#ffd23f';g.beginPath();g.arc(0,0,168,0,7);g.fill();
+  g.fillStyle='#0b2a78';g.beginPath();g.arc(0,0,154,0,7);g.fill();
+  g.fillStyle='#fff';g.beginPath();g.arc(0,0,134,0,7);g.fill();
+  g.save();g.beginPath();g.arc(0,0,134,0,7);g.clip();g.fillStyle='#d4121f';g.fillRect(-140,0,280,140);g.restore();
+  g.fillStyle='#ffd23f';g.beginPath();for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?22:50;g.lineTo(Math.cos(a)*r,-86+Math.sin(a)*r)}g.fill();
+  txt('PV',0,40,150,'#0b2a78','center',FONT,0);
+  g.save();g.beginPath();g.rect(-134,52,268,90);g.clip();g.restore();
+  g.restore();
+}
+function sunburst(t,cx,cy,a){
+  g.save();g.translate(cx,cy);g.rotate(t*.12);
+  for(let i=0;i<24;i++){g.rotate(Math.PI/12);g.fillStyle=['#ffe9a0','#d4121f','#fff','#1560e0'][i%4];g.globalAlpha=a*(i%2?.18:.3);g.beginPath();g.moveTo(0,0);g.lineTo(1500,-130);g.lineTo(1500,130);g.fill()}
+  g.restore();g.globalAlpha=1;
+}
+const CF=(()=>{const R=rng(77),a=[];for(let i=0;i<260;i++)a.push({x:R()*W,y:R()*H,v:90+R()*240,r:3+R()*7,c:['#d4121f','#fff','#1560e0','#ffd23f'][i%4],ph:R()*9,w:R()*3+1,t0:R()*6});return a})();
+const FW=[[89.5,320,260],[91,900,200],[92.5,600,330],[94.5,1000,300],[96,250,200],[98,780,230],[100,520,210],[102,1100,260],[104,380,300],[106,700,200],[108,960,320]];
+function fireworks(t){FW.forEach(([t0,x,y],k)=>{const dt=t-t0;if(dt<0||dt>2.2)return;const R=rng(k*13+1);const col=['#ffd23f','#ff5a6a','#6aa8ff','#fff'][k%4];for(let i=0;i<46;i++){const a=R()*6.283,v=70+R()*190;const px=x+Math.cos(a)*v*dt*.8,py=y+Math.sin(a)*v*dt*.8+dt*dt*90;g.globalAlpha=Math.max(0,1-dt/2.2);g.fillStyle=col;g.fillRect(px,py,3,3)}g.globalAlpha=1})}
+function win(t){
+  const a=eo((t-86.5)/.8);
+  bgGrad('#0a2a78','#02060f');
+  sunburst(t,W/2,H/2-30,a);
+  const q=g.createRadialGradient(W/2,H/2,50,W/2,H/2,H);q.addColorStop(0,'#0000');q.addColorStop(1,'#000a');g.fillStyle=q;g.fillRect(0,0,W,H);
+  fireworks(t);
+  if(t<86.8){g.fillStyle=`rgba(255,255,255,${1-(t-86.5)/.3})`;g.fillRect(0,0,W,H)}
+  if(t<90.8){
+    const k=bk((t-87)/1.2);
+    if(t>87){logo(W/2,H/2-60,1.05*k,t)}
+    const u=eo((t-88)/.7);g.globalAlpha=u;txt('PETR VANĚK',W/2,H-130,110,'#fff','center',FONT,6);
+    g.globalAlpha=eo((t-89)/.7);txt('ZVOLEN PREZIDENTEM REPUBLIKY',W/2,H-68,44,'#ffd23f','center',FONT,6);g.globalAlpha=1;
+  }else{
+    const k=ez(clamp((t-90.8)/1.4,0,1));logo(lerp(W/2,300,k),lerp(H/2-60,H/2,k),lerp(1.05,.9,k),t);
+    const x=620;
+    g.globalAlpha=eo((t-91.5)/.6);txt('PETR VANĚK',x,230,110,'#fff','left',FONT,4);
+    g.globalAlpha=eo((t-92.3)/.6);rect(x,254,520,8,'#d4121f');rect(x,262,520,8,'#1560e0');
+    g.globalAlpha=eo((t-93)/.6);txt('PREZIDENT REPUBLIKY',x,326,50,'#ffd23f','left',FONT,5);
+    g.globalAlpha=eo((t-94)/.6);txt('50,50 % hlasů · náskok 51 200',x,392,36,'#fff','left',FONT,2);
+    const lines=[[96,'Děkuji vám všem.'],[100,'Tohle jsme dokázali společně.'],[104,'Začínáme pracovat.']];
+    for(const [a0,s] of lines){if(t>a0&&t<a0+3.6){const kk=Math.min(eo((t-a0)/.5),eo((a0+3.6-t)/.5));g.globalAlpha=kk;txt('„'+s+'“',x,500,52,'#fff','left',FONT,1);g.globalAlpha=1}}
+  }
+  g.globalAlpha=1;
+  CF.forEach(c=>{const tt=t-86.5-c.t0*.15;if(tt<0)return;const y=((c.y+c.v*tt)%(H+40))-20,x=c.x+Math.sin(tt*c.w+c.ph)*40;g.fillStyle=c.c;g.save();g.translate(x,y);g.rotate(tt*c.w+c.ph);g.fillRect(-c.r,-c.r/2,c.r*2,c.r);g.restore()});
+  if(t>111){const k=eo((t-111)/2.5);g.fillStyle=`rgba(2,6,15,${k})`;g.fillRect(0,0,W,H);g.globalAlpha=k;txt('VANĚK PRODUCTION',W/2,H/2,64,'#fff','center',FONT,10);txt('Fiktivní příběh. Jména a události jsou vymyšlené.',W/2,H/2+50,20,'#9fb4d8','center',SANS);g.globalAlpha=1}
+}
+const END=120;
+function draw(t){
+  g.globalAlpha=1;
+  if(t<7)intro(t);
+  else if(t<34)scene1(t);
+  else if(t<39)result1(t);
+  else if(t<45)recount(t);
+  else if(t<51)reveal(t);
+  else if(t<57)title2(t);
+  else if(t<86.5)scene2(t);
+  else win(t);
+  if(t>=7&&t<7.6){g.fillStyle=`rgba(0,0,0,${1-(t-7)/.6})`;g.fillRect(0,0,W,H)}
+  if(t>=34&&t<34.3){g.fillStyle='#000';g.fillRect(0,0,W,H)}
+}
+/* ---------- přehrávání ---------- */
+let REC=null,CH=[],T0=0,RUN=false;
+function go(rec){
+  document.getElementById('cov').style.display='none';
+  AC=new (window.AudioContext||window.webkitAudioContext)();MD=AC.createMediaStreamDestination();MG=AC.createGain();MG.gain.value=.9;MG.connect(AC.destination);MG.connect(MD);
+  AC.resume().then(()=>{
+    T0=AC.currentTime+.4;build(T0);RUN=true;LT=-1;
+    if(rec&&window.MediaRecorder){
+      const vs=cv.captureStream(30);MD.stream.getAudioTracks().forEach(tr=>vs.addTrack(tr));
+      const mt=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(m=>MediaRecorder.isTypeSupported(m));
+      REC=new MediaRecorder(vs,{mimeType:mt,videoBitsPerSecond:6e6});CH=[];REC.ondataavailable=e=>e.data.size&&CH.push(e.data);
+      REC.onstop=()=>{const b=new Blob(CH,{type:'video/webm'}),u=URL.createObjectURL(b);document.getElementById('ui').innerHTML=`<a class="b" href="${u}" download="petr-vanek-volebni-noc.webm">Stáhnout video (.webm)</a><button class="s" onclick="location.reload()">Znovu</button>`;document.getElementById('msg').textContent='Hotovo. Soubor .webm se otevře v prohlížeči, v přehrávači VLC a v běžných editorech videa.'};
+      REC.start(500);
+    }else if(rec)document.getElementById('msg').textContent='Tento prohlížeč neumí nahrávání. Zkus počítač s Chrome nebo Edge.';
+    requestAnimationFrame(loop);
+  });
+}
+function loop(){
+  if(!RUN)return;const t=AC.currentTime-T0;
+  draw(Math.max(0,t));
+  if(t>=END){RUN=false;draw(END-.01);if(REC&&REC.state!=='inactive')setTimeout(()=>REC.stop(),600);else document.getElementById('ui').innerHTML='<button onclick="location.reload()">Přehrát znovu</button>';return}
+  requestAnimationFrame(loop);
+}
+const m=location.hash.match(/t=([\d.]+)/);if(m){document.getElementById('cov').style.display='none';draw(parseFloat(m[1]))}else draw(0);
+</script></body></html>
