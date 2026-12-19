@@ -33,15 +33,17 @@ function interp(k,t){if(t<=k[0][0])return k[0][1];for(let i=1;i<k.length;i++)if(
 /* ---------- data ---------- */
 const C=[{n:'Lenka Prchalová',s:'LP',c:'#e63946',f:1720000,o:.30,e:1.5},{n:'Petr Vaněk',s:'PV',c:'#3a8bff',f:861417,o:-.5,e:3},{n:'Ondřej Kolář',s:'OK',c:'#f5a623',f:861395,o:.5,e:3},{n:'Irena Valentová',s:'IV',c:'#a06bf0',f:520000,o:-.15,e:1.5},{n:'Radim Šafránek',s:'RŠ',c:'#35c48b',f:340000,o:-.2,e:1.5},{n:'Hana Bendová',s:'HB',c:'#e87bc0',f:190000,o:.1,e:1.5},{n:'Zdeněk Pospíšil',s:'ZP',c:'#c9d13a',f:150000,o:-.1,e:1.5},{n:'Tomáš Kratochvíl',s:'TK',c:'#2ec4d6',f:100000,o:.2,e:1.5},{n:'Eliška Hanáková',s:'EH',c:'#b88a5a',f:40000,o:-.1,e:1.5},{n:'Jiří Hrubý',s:'JH',c:'#8d99ae',f:29518,o:.1,e:1.5}];
 const V1=4812330;
-const P1=[[8,0],[14,.25],[20,.55],[26,.8],[29,.93],[31.5,.985],[33.6,1]];
-const P2=[[57,0],[63,.3],[68,.55],[73,.75],[76,.88],[78.5,.94],[81,.965],[83,.975],[84.5,.99],[86.5,1]];
+const P1=[[8,0],[12,.3],[16,.6],[20,.8],[23,.9],[26,.945],[29.5,.9625],[32.2,.973],[33.6,1]];
+const P2=[[57,0],[62,.3],[66,.55],[70,.75],[73,.88],[75.5,.94],[78,.965],[81.5,.9795],[82.9,.9835],[86.5,1]];
 const SH=[[0,.38],[.1,.40],[.3,.42],[.55,.44],[.75,.455],[.88,.47],[.94,.485],[.975,.498],[.99,.5035],[1,.505]];
 const V2=5120000,vsh=p=>interp(SH,p);
 function r1(t){const p=clamp(interp(P1,t),0,1);return {p,v:C.map(c=>c.f*p*(1+c.o*Math.pow(1-p,c.e)))}}
 function r2(t){const p=clamp(interp(P2,t),0,1),s=vsh(p);return {p,V:s*p*V2,P:(1-s)*p*V2,s}}
 let T_OVER=0;for(let t=57;t<87;t+=.005){if(vsh(clamp(interp(P2,t),0,1))>.5){T_OVER=t;break}}
 function beats(a,b,b0,b1){const o=[];let t=a;while(t<b){o.push(t);t+=60/lerp(b0,b1,(t-a)/(b-a))}return o}
-const HB=beats(56,86.4,64,150),HB1=beats(26,36,70,112);
+let T_X1=33;for(let t=8;t<33.6;t+=.005){const q=r1(t).v;if(q[1]<=q[2])T_X1=t}T_X1+=.02;
+const HB=beats(56,T_OVER-2.6,64,150).concat(beats(T_OVER-2.6,T_OVER-.15,72,36)),HB1=beats(26,T_X1-2.4,70,104).concat(beats(T_X1-2.4,T_X1-.15,70,34));
+const zoomK=(t,a)=>clamp((t-a+4)/4,0,1)*clamp((a+1.6-t)/1.6,0,1);
 /* ---------- audio ---------- */
 let AC,MD,TB,MG;
 const mf=m=>440*Math.pow(2,(m-69)/12);
@@ -63,8 +65,7 @@ function build(t0){
   pad(tb,[110,130.8,164.8],A(7),A(35),.04,'sawtooth',700);
   for(let t=8;t<33.5;t+=.5)osc(tb,'sine',t%2?740:880,A(t),.08,.018);
   HB1.forEach(t=>{thump(tb,A(t),.5);thump(tb,A(t+.22),.28)});
-  noise(tb,A(30),3.6,.12,'highpass',200,5000);
-  tb.gain.setValueAtTime(1,A(33.4));tb.gain.linearRampToValueAtTime(0,A(33.7));
+  tb.gain.setValueAtTime(1,A(T_X1-.12));tb.gain.linearRampToValueAtTime(0,A(T_X1-.02));tb.gain.setValueAtTime(0,A(T_X1+.02));tb.gain.linearRampToValueAtTime(1,A(T_X1+1.2));tb.gain.setValueAtTime(1,A(33.4));tb.gain.linearRampToValueAtTime(0,A(33.7));
   // result
   thump(out,A(34.3),1);osc(out,'sine',48,A(34.3),3.5,.35);
   beats(35,38,60,60).forEach(t=>thump(out,A(t),.35));
@@ -76,6 +77,7 @@ function build(t0){
   noise(out,A(42),3,.16,'bandpass',500,6000);
   // reveal 45
   chord(out,[60,64,67,71,76],A(45),A(50),.08,'triangle',2400);
+  noise(out,A(T_X1-2.2),2.1,.2,'highpass',300,6000);thump(out,A(T_X1+.03),1);osc(out,'sine',44,A(T_X1+.03),1.6,.35);chord(out,[60,64,67],A(T_X1+.1),A(T_X1+2.2),.06,'triangle',1500);
   [84,88,91,96].forEach((m,i)=>osc(out,'sine',mf(m),A(45+i*.12),2.2,.05));
   chord(out,[57,60,64],A(48),A(52),.05,'sawtooth',900);
   // R2 intro
@@ -161,11 +163,15 @@ function sideR1(t,d,note){
   txt('hlasů',x+176,588,22,'#ffd6d6','center',SANS);
 }
 function scene1(t){
+  g.save();{const z=zoomK(t,T_X1);g.translate(W/2,H/2);g.scale(1+.06*z,1+.06*z);g.translate(-W/2,-H/2)}
   bgGrad('#0a2a66','#04102c');parts(t,3,120,'#6aa0ff');
   header(t,'VOLEBNÍ NOC · 1. KOLO PREZIDENTSKÝCH VOLEB');
   const d=barsR1(t);sideR1(t,d);
-  caption(t,[[8.5,13,'Sčítání právě začíná','Průběžné pořadí není definitivní.'],[15,20,'Vede Lenka Prchalová','Deset kandidátů a jen dvě místa ve druhém kole.'],[21,26.5,'Petr Vaněk je jen třetí','Zbývají velká města.'],[27,31,'Boj o druhé místo je neuvěřitelně těsný','Rozdíl se počítá na stovky hlasů.'],[31.2,33.5,'Zbývají poslední okrsky','Každý hlas se počítá.']]);
+  caption(t,[[8.5,12.5,'Sčítání právě začíná','Deset kandidátů, jedno místo ve druhém kole.'],[13,18,'Vede Lenka Prchalová','Za ní se tísní kandidáti na hraně postupu.'],[18.5,23,'Petr Vaněk je třetí','Ondřej Kolář je před ním, ale rozdíl se zmenšuje.'],[23.5,28,'Boj o druhé místo je na hraně','Rozdíl se počítá na stovky hlasů.'],[28.4,T_X1-.15,'Čas se zpomaluje','Zbývají poslední okrsky. Každý hlas rozhoduje.'],[T_X1+.4,33.5,'Vaněk předbíhá Koláře!','Rozdíl je jen pár hlasů.']]);
   if(t>26){const k=clamp((t-26)/8,0,1)*(t<34?1:0);const q=g.createRadialGradient(W/2,H/2,H*.3,W/2,H/2,H*.9);q.addColorStop(0,'#0000');q.addColorStop(1,`rgba(0,0,0,${.55*k*(.6+.4*Math.sin(t*6))})`);g.fillStyle=q;g.fillRect(0,0,W,H)}
+  g.restore();
+  if(t>=T_X1&&t<T_X1+.12){g.fillStyle=`rgba(255,255,255,${.8*(1-(t-T_X1)/.12)})`;g.fillRect(0,0,W,H)}
+  if(t>=T_X1+.15&&t<T_X1+2.6){const k=Math.min(eo((t-T_X1-.15)/.3),eo((T_X1+2.6-t)/.4));g.globalAlpha=k;rect(0,250,W,100,'#1560e0ee');txt('VANĚK PŘEDBÍHÁ KOLÁŘE O 2. MÍSTO',W/2,322,60,'#fff','center',FONT,3);g.globalAlpha=1}
   if(t>=33.6&&t<34.3){g.fillStyle='#000';g.fillRect(0,0,W,H)}
 }
 function intro(t){
@@ -233,7 +239,7 @@ function scene2(t){
   bgGrad('#12041a','#04102c');
   let beat=0;for(const b of HB){const dt=t-b;if(dt>=0&&dt<.5){beat=Math.max(beat,Math.exp(-dt*7))}}
   const near=clamp((t-70)/16,0,1);
-  g.save();if(t>78&&t<T_OVER+.5){g.translate((Math.random()-.5)*4*near,(Math.random()-.5)*4*near)}
+  g.save();{const z=zoomK(t,T_OVER);g.translate(W/2,H/2);g.scale(1+.07*z,1+.07*z);g.translate(-W/2,-H/2)}if(t>78&&t<T_OVER+.5){g.translate((Math.random()-.5)*4*near,(Math.random()-.5)*4*near)}
   header(t,'2. KOLO · PRŮBĚŽNÉ VÝSLEDKY');
   const bx=60,bw=1160,by=170,bh=120;
   [[P,sp,C[0],0],[V,sv,C[1],1]].forEach(([v,s,c,i])=>{
@@ -250,7 +256,7 @@ function scene2(t){
   txt(`SEČTENO ${(d.p>=.9995?'100':(d.p*100).toFixed(1).replace('.',','))} % OKRSKŮ`,60,584,22,'#c8d6ff','left',FONT,2);
   g.restore();
   const q=g.createRadialGradient(W/2,H/2,H*.25,W/2,H/2,H*.85);q.addColorStop(0,'#0000');q.addColorStop(1,`rgba(160,0,20,${(.15+.55*near)*(.3+.7*beat)})`);g.fillStyle=q;g.fillRect(0,0,W,H);
-  caption(t,[[58,63,'Prchalová vede od prvních okrsků','Vaněk zatím nedosáhl ani na 42 %.'],[64,70,'Komentátoři: „Je to rozhodnuto.“','Nikdo nečeká, že se to otočí.'],[70.5,75,'Dorazila první velká města','Vaněk se zlepšuje, ale ztráta je stále velká.'],[75.5,80,'Zbývají poslední okrsky','Rozdíl se rychle zmenšuje.'],[80.5,83.5,'Rozdíl je menší než 50 000 hlasů','Dívá se celá země.']]);
+  caption(t,[[58,63,'Prchalová vede od prvních okrsků','Vaněk zatím nedosáhl ani na 42 %.'],[64,70,'Komentátoři: „Je to rozhodnuto.“','Nikdo nečeká, že se to otočí.'],[70.5,75,'Dorazila první velká města','Vaněk se zlepšuje, ale ztráta je stále velká.'],[75.5,80,'Zbývají poslední okrsky','Rozdíl se rychle zmenšuje.'],[78.4,T_OVER-1.4,'Rozdíl je menší než 50 000 hlasů','Dívá se celá země.'],[T_OVER-1.3,T_OVER-.1,'Čas se zpomaluje','Pár stovek hlasů rozhoduje o prezidentovi.']]);
   if(t>T_OVER&&t<T_OVER+.12){g.fillStyle=`rgba(255,255,255,${1-(t-T_OVER)/.12})`;g.fillRect(0,0,W,H)}
   if(t>=T_OVER-.12&&t<T_OVER){g.fillStyle='#000';g.fillRect(0,0,W,H)}
   if(t>=T_OVER+.1&&t<T_OVER+3){const k=Math.min(eo((t-T_OVER-.1)/.4),eo((T_OVER+3-t)/.4));g.globalAlpha=k;rect(0,300,W,120,'#1560e0ee');txt('VANĚK PŘEDBÍHÁ PRCHALOVOU',W/2,385,76,'#fff','center',FONT,3);g.globalAlpha=1}
